@@ -1,0 +1,76 @@
+<title>DIY Dash 5" Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: the panel in a dark bezel, centered, with one line of help below. Dark only, like the dashboard. */
+:root {
+  --bg: #050607;
+  --bezel: #111417;
+  --edge: #2a3038;
+  --fg: #e8eef4;
+  --muted: #8fa1b3;
+  --accent: #00d5f4;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 "Helvetica Neue", Arial, sans-serif;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px;
+}
+.device {
+  width: 100%; max-width: 860px; padding: 22px 30px; border-radius: 18px;
+  background: var(--bezel); border: 1px solid var(--edge);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+}
+canvas {
+  display: block; width: 100%; max-width: 100%; aspect-ratio: 800 / 480; height: auto;
+  background: #000; border-radius: 3px; touch-action: none; cursor: pointer;
+  image-rendering: auto;
+}
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; color: var(--muted); font-size: 13px; max-width: 860px; text-align: center; }
+.meta b { color: var(--accent); font-weight: 600; letter-spacing: .04em; }
+#status { color: var(--muted); font-size: 13px; }
+</style>
+
+<div class="device"><canvas id="lcd" width="800" height="480" aria-label="Dashboard screen, 800 by 480"></canvas></div>
+<div class="meta">
+  <span><b>WAVESHARE 5"</b> 800 × 480</span>
+  <span>Click = tap · hold a tile = edit</span>
+  <span>DEMO data · settings kept until reload</span>
+</div>
+<div id="status">Loading firmware UI…</div>
+
+<script>
+var Module = {
+  print: function (text) { console.log(text); },
+  printErr: function (text) { console.warn(text); },
+  onRuntimeInitialized: function () {
+    document.getElementById('status').textContent = '';
+    var canvas = document.getElementById('lcd');
+    var down = false;
+    function send(event, pressed) {
+      var rect = canvas.getBoundingClientRect();
+      var x = Math.round((event.clientX - rect.left) * 800 / rect.width);
+      var y = Math.round((event.clientY - rect.top) * 480 / rect.height);
+      Module._sim_pointer(x, y, pressed ? 1 : 0);
+    }
+    canvas.addEventListener('pointerdown', function (e) {
+      down = true; try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      send(e, true); e.preventDefault();
+    });
+    canvas.addEventListener('pointermove', function (e) { if (down) send(e, true); });
+    function release(e) { if (!down) return; down = false; send(e, false); }
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  },
+  onAbort: function (what) {
+    document.getElementById('status').textContent = 'Simulator stopped: ' + what;
+  }
+};
+</script>
+{{{ SCRIPT }}}
