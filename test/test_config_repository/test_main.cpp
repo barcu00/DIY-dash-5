@@ -1118,8 +1118,52 @@ void test_schema_v10_migration_maps_layouts_like_schema_11() {
     assertSchema11ContentKept(old, loaded);
 }
 
+// Schema 13 fills padding of schema 12 (can_ack): same size, told apart by
+// version. Catches a stale padding byte enabling ACK, or v12 being dropped.
+void test_schema_v12_migration_keeps_settings_and_turns_can_ack_off() {
+    static AppConfig old;
+    AppConfig::setDefaults(old);
+    old.schema_version = 12U;
+    old.brightness_percent = 60U;
+    old.dash_layout = DashboardLayout::Endurance;
+    old.can_ack = true;  // stands for whatever the padding byte held
+    static MemoryBackend backend;
+    TEST_ASSERT_TRUE(backend.write(&old, sizeof(old)));
+    ConfigRepository repository(backend);
+    static AppConfig loaded{};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LoadResult::Migrated),
+                            static_cast<uint8_t>(repository.load(loaded)));
+    TEST_ASSERT_EQUAL_UINT32(AppConfig::kSchemaVersion, loaded.schema_version);
+    TEST_ASSERT_FALSE(loaded.can_ack);
+    TEST_ASSERT_EQUAL_UINT8(60U, loaded.brightness_percent);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(DashboardLayout::Endurance),
+                            static_cast<uint8_t>(loaded.dash_layout));
+    TEST_ASSERT_EQUAL_UINT32(sizeof(AppConfig), backend.storedSize());
+    static AppConfig reloaded{};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LoadResult::Loaded),
+                            static_cast<uint8_t>(repository.load(reloaded)));
+}
+
+void test_can_ack_round_trips_in_schema_13() {
+    static MemoryBackend backend;
+    ConfigRepository repository(backend);
+    static AppConfig runtime{};
+    static AppConfig candidate{};
+    AppConfig::setDefaults(runtime);
+    AppConfig::setDefaults(candidate);
+    candidate.can_ack = true;
+    TEST_ASSERT_TRUE(repository.saveCandidate(candidate, runtime));
+    TEST_ASSERT_TRUE(runtime.can_ack);
+    static AppConfig loaded{};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LoadResult::Loaded),
+                            static_cast<uint8_t>(repository.load(loaded)));
+    TEST_ASSERT_TRUE(loaded.can_ack);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_schema_v12_migration_keeps_settings_and_turns_can_ack_off);
+    RUN_TEST(test_can_ack_round_trips_in_schema_13);
     RUN_TEST(test_schema_v11_migration_removes_modern_motorsport_and_keeps_other_layouts);
     RUN_TEST(test_schema_v10_migration_maps_layouts_like_schema_11);
     RUN_TEST(test_schema_v9_migration_keeps_everything_and_adds_new_layout_banks);

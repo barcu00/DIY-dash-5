@@ -119,7 +119,7 @@ struct RaceChronoSettings {
 };
 
 struct AppConfig {
-    static constexpr uint32_t kSchemaVersion = 12U;
+    static constexpr uint32_t kSchemaVersion = 13U;
     static constexpr std::size_t kDashTileCount = 14U;
     static constexpr std::size_t kTrackTileCount = 12U;
     static constexpr std::size_t kLayoutTileCapacity = 14U;
@@ -146,6 +146,12 @@ struct AppConfig {
     std::array<TileBank, kAlternateLayoutCount> track_alternate_tiles{};
     bool warning_sound_enabled = true;
     RaceChronoSettings racechrono{};
+    // Schema 13: acknowledge CAN frames (normal TWAI mode, still no
+    // transmission). Needed when the ECU is the only other node, e.g. a
+    // BMW MS43 on a bench or ECU-only harness: without an ACK it keeps
+    // repeating its first frame. Sits in the padding before the extra
+    // banks, so AppConfig keeps its size.
+    bool can_ack = false;
     std::array<ExtraTileBank, kExtraLayoutCount> dash_extra_tiles{};
     std::array<ExtraTileBank, kExtraLayoutCount> track_extra_tiles{};
     // ENDURANCE trend window in seconds: 5, 10, 15 or 20 (schema 11).

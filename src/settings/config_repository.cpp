@@ -706,13 +706,22 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     }
 
     std::unique_ptr<AppConfig> candidate_storage(new (std::nothrow) AppConfig{});
+    // Schema 13 only fills padding of schema 12 (can_ack), so both have the
+    // same stored size and are told apart by their version.
     if (!candidate_storage || stored_size != sizeof(AppConfig) ||
         !backend_.read(candidate_storage.get(), sizeof(AppConfig)) ||
-        candidate_storage->schema_version != AppConfig::kSchemaVersion) {
+        (candidate_storage->schema_version != AppConfig::kSchemaVersion &&
+         candidate_storage->schema_version != 12U)) {
         AppConfig::setDefaults(config);
         return LoadResult::DefaultsUsed;
     }
     AppConfig& candidate = *candidate_storage;
+    const bool from_v12 = candidate.schema_version == 12U;
+    if (from_v12) {
+        // The byte was padding in schema 12: never trust its content.
+        candidate.can_ack = false;
+        candidate.schema_version = AppConfig::kSchemaVersion;
+    }
 
     const bool normalized = normalizeLegacyShiftRange(candidate.shift);
     if (!candidate.validate().valid) {
@@ -721,10 +730,10 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     }
 
     config = candidate;
-    if (normalized) {
-        return backend_.write(&config, sizeof(config))
-            ? LoadResult::Loaded
-            : LoadResult::MigrationWriteFailed;
+    if (normalized || from_v12) {
+        if (!backend_.write(&config, sizeof(config)))
+            return LoadResult::MigrationWriteFailed;
+        return from_v12 ? LoadResult::Migrated : LoadResult::Loaded;
     }
     return LoadResult::Loaded;
 }

@@ -14,7 +14,9 @@ class CanDriver {
 public:
     ~CanDriver();
 
-    bool begin(uint32_t bitrate);
+    // acknowledge=false: listen-only. true: normal mode, the controller ACKs
+    // frames (still no transmission: the TX queue is disabled).
+    bool begin(uint32_t bitrate, bool acknowledge = false);
     bool poll(CanFrame& frame);
     void stop();
 

@@ -55,7 +55,13 @@ screen, occasional bright bands). Fixed in `59cab33` / `57619df`:
   90 samples). Window 5/10/15/20 s (default 15 s) in
   SETTINGS > DISPLAY > ENDURANCE TREND. Buffer allocated in PSRAM on first
   sample, released when the page leaves the screen, on layout change or hide.
-- Config schema 12, migrations by stored size in
+- CAN ACK (SETTINGS > DATA & CAN, default off, schema 13 `can_ack`): TWAI
+  normal mode instead of listen-only, so the dash acknowledges frames (TX
+  queue stays disabled). Needed when the ECU is alone on the bus, e.g. BMW
+  MS43 on a bench: without ACK it repeats its first frame (only temperature
+  arrived). `can_ack` sits in AppConfig padding: same size as schema 12, so
+  v12 -> v13 is detected by version in `ConfigRepository::load()`.
+- Config schema 13 (see above); older schemas migrate by stored size in
   `src/settings/config_repository.cpp`. v11 → v12 drops MODERN MOTORSPORT:
   stored layout 5 → page default (CLASSIC DASH / CLASSIC TRACK), 6..10 → −1,
   its fifth alternate tile bank is dropped (4 banks remain), everything else

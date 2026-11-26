@@ -18,4 +18,5 @@ enum SettingsAction : intptr_t {
     RpmScaleChanged,
     WarningSoundChanged,
     TrendWindowChanged,
+    CanAckChanged,
 };

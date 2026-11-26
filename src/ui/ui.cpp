@@ -391,7 +391,18 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
                reinterpret_cast<void*>(TimeoutDecrease));
     makeButton(panel, "+", 674, 98, 64, 38, settingsEvent,
                reinterpret_cast<void*>(TimeoutIncrease));
-    settings_status_ = makeLabel(panel, "", 24, 174,
+    // The switch is read from the event target: no extra Ui member.
+    makeLabel(panel, "CAN ACK", 24, 112, &lv_font_montserrat_12,
+              UiTheme::muted());
+    lv_obj_t* ack = lv_switch_create(panel);
+    lv_obj_set_pos(ack, 24, 132);
+    lv_obj_set_size(ack, 64, 32);
+    if (settings.can_ack) lv_obj_add_state(ack, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(ack, settingsEvent, LV_EVENT_VALUE_CHANGED,
+                        reinterpret_cast<void*>(CanAckChanged));
+    makeLabel(panel, "Only when the ECU is alone on the bus (bench, ECU-only harness)",
+              100, 140, &lv_font_montserrat_12, UiTheme::muted());
+    settings_status_ = makeLabel(panel, "", 24, 184,
                                  &lv_font_montserrat_14, UiTheme::muted());
     lv_obj_t* racechrono = makeButton(
         panel, "RACECHRONO", 24, 246, 714, 56, settingsCategoryEvent,
@@ -1115,6 +1126,12 @@ void Ui::settingsEvent(lv_event_t* event) {
         constexpr uint32_t bitrates[] = {125000U, 250000U, 500000U, 1000000U};
         candidate.can.bitrate = bitrates[lv_dropdown_get_selected(
             instance_->bitrate_dropdown_)];
+        instance_->stageSettings(candidate, true);
+        return;
+    }
+    if (action == CanAckChanged) {
+        candidate.can_ack =
+            lv_obj_has_state(lv_event_get_target(event), LV_STATE_CHECKED);
         instance_->stageSettings(candidate, true);
         return;
     }
