@@ -1,0 +1,75 @@
+name: Browser simulator (5 inch)
+
+# Compiles the production UI, LVGL 8.4 and telemetry code to WebAssembly
+# and publishes one self-contained page (simulator/index.html) on the
+# firmware-builds branch, next to the flashable images.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/tach-bar-layouts]
+    paths: ['src/**', 'design/simulator/**', '.github/workflows/simulator.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  simulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emscripten 3.1.64
+        run: |
+          git clone --depth 1 --branch 3.1.64 https://github.com/emscripten-core/emsdk.git /tmp/emsdk
+          /tmp/emsdk/emsdk install 3.1.64
+          /tmp/emsdk/emsdk activate 3.1.64
+      - name: Fetch LVGL 8.4
+        run: |
+          curl -fL https://github.com/lvgl/lvgl/archive/refs/tags/v8.4.0.tar.gz -o /tmp/lvgl.tar.gz
+          tar -xzf /tmp/lvgl.tar.gz -C /tmp
+      - name: Build simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          source /tmp/emsdk/emsdk_env.sh
+          flags="-O2 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -Idesign/production-preview/host -Idesign/production-preview -Isrc -I/tmp/lvgl-8.4.0"
+          mkdir -p /tmp/sim-obj simulator
+          find /tmp/lvgl-8.4.0/src src/ui/fonts -name '*.c' -print0 |
+            xargs -0 -P "$(nproc)" -I{} sh -c 'emcc '"$flags"' -c "$1" -o "/tmp/sim-obj/$(echo "$1" | tr / _).o"' _ {}
+          em++ -std=c++17 $flags \
+            design/simulator/sim.cpp src/settings/app_config.cpp src/settings/config_repository.cpp \
+            $(find src/telemetry src/ecu src/alarms src/odometer -name '*.cpp') \
+            $(find src/racechrono -name '*.cpp' ! -name 'racechrono_ble_transport.cpp') \
+            $(find src/ui -maxdepth 1 -name '*.cpp') \
+            /tmp/sim-obj/*.o \
+            -sSINGLE_FILE=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
+            --shell-file design/simulator/shell.html -o simulator/index.html
+          ls -l simulator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DIY-Dash-5-inch-simulator
+          path: simulator/index.html
+          retention-days: 30
+      - name: Commit simulator to firmware-builds
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse --short HEAD)
+          out=$(mktemp -d)
+          cp simulator/index.html "$out/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin firmware-builds
+            git checkout -f -B firmware-builds origin/firmware-builds
+            rm -rf simulator
+            mkdir -p simulator
+            cp "$out/index.html" simulator/
+            printf 'source: %s @ %s\n' "${GITHUB_REF_NAME}" "$sha" > simulator/SOURCE.txt
+            git add -A simulator
+            git diff --cached --quiet && exit 0
+            git commit -m "simulator: ${GITHUB_REF_NAME} @ $sha"
+            git push origin firmware-builds && exit 0
+            sleep $((attempt * 5))
+          done
+          exit 1

@@ -107,6 +107,7 @@ void App::serviceConfigCommit(uint32_t now_ms) {
     const auto previous_profile = config_.can.profile_id;
     const uint32_t previous_bitrate = config_.can.bitrate;
     const uint32_t previous_timeout = config_.can.timeout_ms;
+    const bool previous_ack = config_.can_ack;
     const bool reconfigure = commit->reconfigure_runtime;
     const uint32_t revision = commit->revision;
     const bool saved = commit->kind == ConfigCommitKind::FactoryReset
@@ -118,7 +119,8 @@ void App::serviceConfigCommit(uint32_t now_ms) {
             previous_source != config_.data_source ||
             previous_profile != config_.can.profile_id ||
             previous_bitrate != config_.can.bitrate ||
-            previous_timeout != config_.can.timeout_ms;
+            previous_timeout != config_.can.timeout_ms ||
+            previous_ack != config_.can_ack;
         applyRuntimeConfig(now_ms, configure_engine);
     }
     if (board_.lock()) {
@@ -176,14 +178,15 @@ void App::applyRuntimeConfig(uint32_t now_ms, bool configure_engine) {
     telemetry_.setCanTimeout(config_.can.timeout_ms);
     telemetry_.selectSource(config_.data_source, now_ms);
     const bool can_ready = config_.data_source == DataSource::Can
-                               ? can_.begin(config_.can.bitrate)
+                               ? can_.begin(config_.can.bitrate, config_.can_ack)
                                : false;
     telemetry_.setCanInitialized(can_ready, now_ms);
     const CanProfile* profile = decoder_.profile();
     ui_.setDataContext(config_.data_source, profile);
-    Serial.printf("[DIY Dash] Source: %s; profile: %s; CAN listen-only: %s; %u bit/s\n",
+    Serial.printf("[DIY Dash] Source: %s; profile: %s; CAN %s: %s; %u bit/s\n",
                   config_.data_source == DataSource::Can ? "CAN" : "DEMO",
                   profile == nullptr ? "none" : profile->id,
+                  config_.can_ack ? "ACK" : "listen-only",
                   can_ready ? "READY" : "INACTIVE",
                   static_cast<unsigned>(config_.can.bitrate));
 }
