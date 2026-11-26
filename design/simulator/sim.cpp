@@ -56,6 +56,9 @@ lv_color_t draw_buffer[kWidth * kHeight];
 uint8_t rgba[kWidth * kHeight * 4];
 int pointer_x = 0, pointer_y = 0;
 bool pointer_down = false;
+// A quick click can press and release between two LVGL reads; keep the
+// press until LVGL has seen it once so short taps are not lost.
+bool press_pending = false;
 
 MemoryBackend backend;
 ConfigRepository repository(backend);
@@ -95,7 +98,9 @@ void flush(lv_disp_drv_t* driver, const lv_area_t* area, lv_color_t* pixels) {
 void readPointer(lv_indev_drv_t*, lv_indev_data_t* data) {
     data->point.x = static_cast<lv_coord_t>(pointer_x);
     data->point.y = static_cast<lv_coord_t>(pointer_y);
-    data->state = pointer_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->state = pointer_down || press_pending ? LV_INDEV_STATE_PRESSED
+                                                : LV_INDEV_STATE_RELEASED;
+    press_pending = false;
 }
 
 uint32_t nowMs() { return static_cast<uint32_t>(emscripten_get_now()); }
@@ -155,6 +160,7 @@ void frame() {
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_pointer(int x, int y, int down) {
     pointer_x = x < 0 ? 0 : x >= kWidth ? kWidth - 1 : x;
     pointer_y = y < 0 ? 0 : y >= kHeight ? kHeight - 1 : y;
+    if (down != 0 && !pointer_down) press_pending = true;
     pointer_down = down != 0;
 }
 
