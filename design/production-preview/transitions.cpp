@@ -8,6 +8,7 @@
 #include <lvgl.h>
 #include "ui/ui.h"
 #include "ui/dashboard_layout.h"
+#include "ui/tile_engine.h"
 #include "ecu/can_profile_registry.h"
 #include "board/lvgl_memory.h"
 
@@ -156,6 +157,22 @@ int main(int argc,char** argv) {
         std::snprintf(name,sizeof(name),"%d-%s-dash",layout_index,label);
         for(char* c=name;*c;++c)if(*c==' ' || *c=='+')*c='_';
         screenshot(name,"layout-");
+        if(capture_folder) {
+            // Tile rectangles of this layout (every slot shown), for the web
+            // page preview: [[x,y,w,h], ...] by slot.
+            AppConfig probe=config;
+            for(TileConfig& tile:layoutTiles(probe,PageId::Dash,probe.dash_layout))tile.visible=true;
+            const TilePlacementList placements=TileEngine::placements(PageId::Dash,probe);
+            char path[512];std::snprintf(path,sizeof(path),"%s/layout-%d-rects.json",capture_folder,layout_index);
+            FILE* json=std::fopen(path,"w");assert(json);std::fputc('[',json);
+            for(std::size_t slot=0;slot<dashboardLayoutSlotCount(probe.dash_layout);++slot) {
+                for(std::size_t p=0;p<placements.count;++p)if(placements.items[p].address.slot==slot) {
+                    const auto& g=placements.items[p].geometry;
+                    std::fprintf(json,"%s[%d,%d,%d,%d]",slot ? ",":"",g.x,g.y,g.width,g.height);
+                }
+            }
+            std::fputs("]\n",json);std::fclose(json);
+        }
         click("TRACK");
         ui.update(telemetry,diagnostics,status,config,warnings);ui.updateShiftLight(state,0,config.shift);
         std::snprintf(name,sizeof(name),"%d-%s-track",layout_index,label);

@@ -14,11 +14,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "ecu/can_profile_registry.h"
 #include "logging/large_alloc.h"
 #include "net/config_json.h"
+#include "net/portal_images.h"
 #include "net/portal_page.h"
 #include "storage/splash_image.h"
 #include "settings/nvs_config_backend.h"
@@ -192,7 +194,7 @@ bool ConfigPortal::start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.max_open_sockets = 3;
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 20;
     config.lru_purge_enable = true;
     config.stack_size = 8192;
     if (httpd_start(&server_, &config) != ESP_OK) {
@@ -217,6 +219,7 @@ bool ConfigPortal::start() {
         {"/api/profile/copy/*", HTTP_GET, handleProfileCopy, this},
         {"/api/splash", HTTP_POST, handleSplashUpload, this},
         {"/api/splash", HTTP_DELETE, handleSplashDelete, this},
+        {"/img/layout/*", HTTP_GET, handleLayoutImage, this},
     };
     for (const httpd_uri_t& route : routes) httpd_register_uri_handler(server_, &route);
     Serial.printf("[WIFI] CONFIG %s at http://%s\n", info_.ssid.data(), info_.address.data());
@@ -412,6 +415,19 @@ esp_err_t ConfigPortal::handleSplashUpload(httpd_req_t* request) {
     if (std::rename(SplashImage::kTemporaryPath, SplashImage::kPath) != 0)
         return sendError(request, "500 Internal Server Error", "Cannot write the card");
     return httpd_resp_sendstr(request, "{\"saved\":true}");
+}
+
+// Real screenshot of a layout (JPEG in flash) for the visual editor.
+esp_err_t ConfigPortal::handleLayoutImage(httpd_req_t* request) {
+    const char* index_text = nameFromUri(request->uri, "/img/layout/");
+    const unsigned index = index_text != nullptr ? static_cast<unsigned>(std::atoi(index_text)) : 99U;
+    constexpr unsigned kCount = sizeof(kLayoutImages) / sizeof(kLayoutImages[0]);
+    if (index_text == nullptr || !std::isdigit(static_cast<unsigned char>(index_text[0])) || index >= kCount)
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such layout");
+    httpd_resp_set_type(request, "image/jpeg");
+    httpd_resp_set_hdr(request, "Cache-Control", "max-age=86400");
+    return httpd_resp_send(request, reinterpret_cast<const char*>(kLayoutImages[index].data),
+                           static_cast<ssize_t>(kLayoutImages[index].size));
 }
 
 esp_err_t ConfigPortal::handleSplashDelete(httpd_req_t* request) {

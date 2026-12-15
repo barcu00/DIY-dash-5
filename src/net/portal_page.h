@@ -32,13 +32,13 @@ button.del{color:var(--red)}button:disabled{opacity:.4;cursor:default}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
 .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;text-align:left;color:var(--fg)}
 .card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.card b{font-size:15px}
-.screen{position:relative;width:100%;aspect-ratio:800/480;background:#000;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.screen .t{position:absolute;border:1px solid #707780;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:clamp(9px,1.5vw,14px);cursor:pointer;text-align:center;padding:2px;overflow:hidden}
+.screen{position:relative;width:100%;aspect-ratio:800/480;background:#000 center/100% 100% no-repeat;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.screen .t{position:absolute;border:2px solid rgba(0,213,244,.55);border-radius:5px;background:rgba(0,0,0,.62);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:clamp(9px,1.5vw,14px);font-weight:600;cursor:pointer;text-align:center;padding:2px;overflow:hidden}
+.screen .t:hover{background:rgba(0,0,0,.45)}
 .screen .t i{font-style:normal;color:var(--muted);font-size:.75em}
-.screen .t.off{opacity:.35;border-style:dashed}.screen .t.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.screen .t.off{opacity:.55;border-style:dashed;border-color:#707780}.screen .t.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
 .screen .t.warn{color:var(--warn)}
-.screen .bar{position:absolute;left:1%;right:1%;top:1.7%;height:5%;background:linear-gradient(90deg,#1e7a3a 0 55%,#8a8a10 55% 70%,#8a1e1e 70%);opacity:.6;border-radius:3px}
-.mini .t{font-size:0}.mini{cursor:pointer}
+.mini .t{display:none}.mini{cursor:pointer}
 .steps{display:flex;gap:6px;flex-wrap:wrap}.steps span{padding:4px 10px;border-radius:20px;border:1px solid var(--line);color:var(--muted);font-size:13px}
 .steps span.on{border-color:var(--accent);color:var(--accent)}
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}
@@ -159,15 +159,17 @@ function unitsChoice(box){const u=C.units;
  if(adv)box.append(field('Stoichiometric AFR',num(u,'stoich',0.1),'14.7 for petrol, 9.8 for E85.'));
 }
 // ---------- Screens (visual editor) ----------
+// The real screen (CI screenshot kept in the dash) with the tile frames on top.
 function drawScreen(layoutIndex,tiles,opts={}){
  const L=K.layouts[layoutIndex];const sc=el('div',{className:'screen'+(opts.mini?' mini':'')});
- if(L.tachBar)sc.append(el('div',{className:'bar'}));
+ sc.style.backgroundImage=`url(${imageUrl(layoutIndex)})`;
  (L.rects||[]).forEach((r,i)=>{if(!r||r.length<4)return;const t=tiles?tiles[i]:null;
   const d=el('div',{className:'t'+(t&&!t.v?' off':'')+(opts.sel===i?' sel':'')+(t&&t.w&&t.w.on?' warn':''),
    style:`left:${r[0]/8}%;top:${r[1]/4.8}%;width:${r[2]/8}%;height:${r[3]/4.8}%`});
   if(t&&!opts.mini)d.append(el('span',{},pname(t.p)),el('i',{},'tile '+(i+1)));
   if(opts.onPick)d.addEventListener('click',()=>opts.onPick(i));sc.append(d)});
  return sc}
+function imageUrl(i){return (window.LAYOUT_IMAGES&&LAYOUT_IMAGES[i])||('/img/layout/'+i)}
 function layoutPicker(page){
  return el('div',{className:'cards'},...K.layouts.map((L,i)=>el('div',{className:'card'+(C.layouts[page]===i?' on':''),
   on:['click',()=>{C.layouts[page]=i;ui.layout=null;ui.slot=0;changed();render()}]},drawScreen(i,C.banks[page][i],{mini:true}),el('b',{},L.name),el('span',{className:'small muted'},L.slots+' tiles'))))}
@@ -186,7 +188,7 @@ function viewScreens(v){
    pick?field('Edit tiles of',pick):null),
   el('details',{},el('summary',{},'Change the look (now: '+K.layouts[C.layouts[page]].name+')'),layoutPicker(page))));
  const tile=tiles[ui.slot];
- v.append(el('section',{},el('h3',{},'Tap a tile to change it'),drawScreen(li,tiles,{sel:ui.slot,onPick:i=>{ui.slot=i;render();const e=document.getElementById('tile-editor');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})}})),
+ v.append(el('section',{},el('h3',{},'Tap a tile to change it'),el('p',{className:'small muted'},'The picture shows the real screen; frames mark the tiles with what they show now.'),drawScreen(li,tiles,{sel:ui.slot,onPick:i=>{ui.slot=i;render();const e=document.getElementById('tile-editor');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})}})),
   tile?tileEditor(tile,ui.slot):null);
 }
 function tileEditor(t,slot){const p=K.parameters[t.p]||{};const box=el('section',{id:'tile-editor'},el('h2',{},'Tile '+(slot+1)+': '+pname(t.p)));

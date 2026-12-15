@@ -128,7 +128,7 @@ jobs:
           set -euo pipefail
           sha=$(git rev-parse --short HEAD)
           out=$(mktemp -d)
-          cp layout-previews/*.png "$out/"
+          cp layout-previews/*.png layout-previews/*.json "$out/"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3 4 5; do
@@ -136,7 +136,7 @@ jobs:
             git checkout -f -B firmware-builds origin/firmware-builds
             rm -rf previews/layouts
             mkdir -p previews/layouts
-            cp "$out"/*.png previews/layouts/
+            cp "$out"/*.png "$out"/*.json previews/layouts/
             printf 'source: feature/tach-bar-layouts @ %s\n' "$sha" > previews/layouts/SOURCE.txt
             git add -A previews/layouts
             git diff --cached --quiet && exit 0
