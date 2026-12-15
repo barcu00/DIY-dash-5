@@ -161,7 +161,6 @@ private:
     void bindNumeric(lv_obj_t* widget,const char* title,float minimum,float maximum,
                      uint8_t decimals,const char* unit,bool slider=false);
     void openNumericEntry(std::size_t index);
-    void openNumericEntryFor(const NumericBinding& binding);
     void openValueEntry(intptr_t action,const char* title,float value,float minimum,float maximum,
                         uint8_t decimals,const char* unit);
     void applyValueEntry(intptr_t action,float value);
@@ -338,6 +337,7 @@ private:
         // through applyValueEntry(action, value).
         intptr_t action=0;float value=0;
     };
+    void openNumericEntryFor(const NumericBinding& binding);
     std::array<NumericBinding,16> numeric_bindings_{};
     std::size_t numeric_binding_count_=0;
     NumericBinding active_numeric_{};
