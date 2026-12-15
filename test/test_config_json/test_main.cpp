@@ -86,6 +86,8 @@ void test_catalog_lists_every_parameter_layout_and_profile() {
     TEST_ASSERT_EQUAL_UINT32(kDashboardLayoutCount, document["layouts"].size());
     TEST_ASSERT_TRUE(document["profiles"].size() > 0U);
     TEST_ASSERT_EQUAL_STRING("FULL GRID", document["layouts"][0]["name"].as<const char*>());
+    TEST_ASSERT_TRUE(document["logOrder"].size() > 0U);
+    TEST_ASSERT_EQUAL_STRING("ODO", document["parameters"][static_cast<unsigned>(ParameterId::Odometer)]["source"].as<const char*>());
 }
 
 int main(int, char**) {

@@ -144,18 +144,30 @@ function viewTiles(v){
   el('p',{className:'muted'},'Limits and bar values are in native units (bar, °C, km/h...). Hover a row for its unit.')));
 }
 function viewLogging(v){
- const g=C.logging;const supported=K.parameters.filter(x=>x.supported);
- const list=el('div',{className:'grid'});
- const box=(p)=>el('label',{className:'row'},el('input',{type:'checkbox',checked:!g.custom||g.selected.includes(p.id),
-  on:['change',e=>{if(!g.custom){g.custom=true;g.selected=supported.map(x=>x.id)}g.selected=g.selected.filter(i=>i!==p.id);if(e.target.checked)g.selected.push(p.id)}]}),p.short);
- for(const p of supported)list.append(box(p));
+ const g=C.logging;const order=K.logOrder.map(i=>K.parameters[i]);
+ const shown=edit.allLog?K.parameters:order;
+ const isOn=(p)=>g.custom?g.selected.includes(p.id):p.source!=='N/A';
+ const makeCustom=()=>{if(!g.custom){g.custom=true;g.selected=order.map(x=>x.id)}};
+ const groups={};for(const p of shown)(groups[p.source]=groups[p.source]||[]).push(p);
+ const names={CAN:'From the CAN profile',DEMO:'DEMO data',RC:'RaceChrono (GPS, laps)',ODO:'Odometer and trips','N/A':'Not provided now (logged as empty columns)'};
+ const lists=[];
+ for(const key of ['CAN','DEMO','RC','ODO','N/A']){const items=groups[key];if(!items)continue;
+  const list=el('div',{className:'grid'});
+  for(const p of items)list.append(el('label',{className:'row'},el('input',{type:'checkbox',checked:isOn(p),
+   on:['change',e=>{makeCustom();g.selected=g.selected.filter(i=>i!==p.id);if(e.target.checked)g.selected.push(p.id);render()}]}),p.short));
+  lists.push(el('h2',{},names[key]+' ('+items.length+')'),list);}
+ const count=g.custom?g.selected.length:order.length;
  v.append(el('section',{},el('h2',{},'Automatic start'),el('div',{className:'grid'},
-  field('Auto start',chk(g,'autoStart')),field('Parameter',sel(g,'trigger',paramOpts(true))),
+  field('Auto start',chk(g,'autoStart')),field('Parameter',sel(g,'trigger',order.map(p=>[p.id,p.short+' ('+p.source+')']))),
   field('Condition',sel(g,'below',[[false,'above'],[true,'below']])),field('Threshold (native unit)',num(g,'threshold',0.1)),
   field('Stop after',sel(g,'stopDelay',[[5,'5 s'],[10,'10 s'],[30,'30 s'],[60,'60 s'],[120,'120 s']])))),
-  el('section',{},el('h2',{},'Logged parameters (CSV, 20 Hz)'),el('div',{className:'row'},
-   el('button',{on:['click',()=>{g.custom=false;g.selected=[];render()}]},'All supported (default)'),
-   el('button',{on:['click',()=>{g.custom=true;g.selected=[];render()}]},'None')),list));
+  el('section',{},el('h2',{},'Logged parameters (CSV, 20 Hz): '+count+(g.custom?' selected by hand':' = all available')),
+   el('div',{className:'row'},
+    el('button',{on:['click',()=>{g.custom=false;g.selected=[];render()}]},'All available (default)'),
+    el('button',{on:['click',()=>{g.custom=true;g.selected=[];render()}]},'None'),
+    el('label',{className:'row'},el('input',{type:'checkbox',checked:!!edit.allLog,on:['change',e=>{edit.allLog=e.target.checked;render()}]}),'Show all parameters')),
+   el('p',{className:'muted'},'Columns follow the source order: CAN profile (incl. CUSTOM) or DEMO, RaceChrono, odometer. Parameters not provided now stay empty in the CSV.'),
+   ...lists));
 }
 function viewBackup(v){
  const t=el('table');

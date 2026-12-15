@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <lvgl.h>
 
+#include "logging/log_parameters.h"
 #include "telemetry/parameter_id.h"
 
 // Widgets of SETTINGS > LOGGING. Created in PSRAM when the page opens and
@@ -26,6 +27,10 @@ struct LoggingPage {
     std::size_t trigger_count = 0U;
     // Parameter list view.
     bool list_view = false;
+    // false: values available now (profile, RaceChrono, odometer);
+    // true: every parameter, for a selection made ahead of a profile change.
+    bool show_all = false;
+    LogParameterList available{};
     std::size_t list_page = 0U;
     std::array<lv_obj_t*, 14> list_boxes{};
     std::array<ParameterId, 14> list_parameters{};

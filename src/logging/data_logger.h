@@ -68,13 +68,15 @@ public:
 
     // `source` and `profile` define "all supported parameters" when the
     // settings use no custom selection.
+    // A RaceChrono-enabled setup adds the GPS and lap channels.
     void service(const CompositeTelemetryView& view, const UnitSettings& units,
-                 DataSource source, const CanProfile* profile, uint32_t now_ms);
+                 DataSource source, const CanProfile* profile, bool racechrono_enabled,
+                 uint32_t now_ms);
     const LoggerStatus& status() const { return status_; }
 
 private:
     bool start(const UnitSettings& units, DataSource source,
-               const CanProfile* profile, uint32_t now_ms);
+               const CanProfile* profile, bool racechrono_enabled, uint32_t now_ms);
     void stop(LogError error);
     bool flush();
     void releaseSession();

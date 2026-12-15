@@ -11,6 +11,7 @@
 #include "ecu/can_profile_registry.h"
 #include "ecu/parameter_capabilities.h"
 #include "logging/large_alloc.h"
+#include "logging/log_parameters.h"
 #include "telemetry/parameter_registry.h"
 #include "ui/dashboard_layout.h"
 
@@ -242,6 +243,8 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
     const CanProfile* profile = CanProfileRegistry::find(config.can.profile_id.data());
     const ParameterCapabilities capabilities =
         ParameterCapabilities::forSource(config.data_source, profile);
+    const LogParameterList loggable =
+        LogParameterList::build(config.data_source, profile, config.racechrono.enabled);
     JsonArray parameters = document["parameters"].to<JsonArray>();
     for (std::size_t i = 0U; i < parameterCount(); ++i) {
         const ParameterDescriptor& descriptor = parameterDescriptor(static_cast<ParameterId>(i));
@@ -252,7 +255,12 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
         item["unit"] = static_cast<unsigned>(descriptor.native_unit);
         item["flag"] = descriptor.kind == ParameterKind::Flag;
         item["supported"] = capabilities.supports(static_cast<ParameterId>(i));
+        // Where a log column would come from now: CAN/DEMO, RC, ODO or N/A.
+        item["source"] = loggable.tagOf(static_cast<ParameterId>(i));
     }
+    JsonArray order = document["logOrder"].to<JsonArray>();
+    for (std::size_t i = 0U; i < loggable.count(); ++i)
+        order.add(static_cast<unsigned>(loggable.at(i)));
     JsonArray layouts = document["layouts"].to<JsonArray>();
     for (std::size_t i = 0U; i < kDashboardLayoutCount; ++i) {
         JsonObject item = layouts.add<JsonObject>();

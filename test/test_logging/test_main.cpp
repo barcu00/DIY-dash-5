@@ -12,6 +12,8 @@
 #include "logging/data_logger.h"
 #include "logging/log_csv.h"
 #include "logging/log_trigger.h"
+#include "logging/log_parameters.h"
+#include "racechrono/racechrono_channel_catalog.h"
 
 namespace {
 class MemorySink : public LogSink {
@@ -137,14 +139,14 @@ void test_logger_records_at_20_hz_and_closes_the_file() {
     logger.requestStart();
     for (uint32_t t = 0U; t <= 1000U; t += 10U) {
         state.set(ParameterId::Rpm, 3000.0f + t, t);
-        logger.service(view, units, DataSource::Demo, nullptr, t);
+        logger.service(view, units, DataSource::Demo, nullptr, false, t);
     }
     TEST_ASSERT_TRUE(logger.status().recording);
     TEST_ASSERT_TRUE(logger.status().manual);
     TEST_ASSERT_EQUAL_UINT32(2U, logger.status().columns);
     TEST_ASSERT_EQUAL_UINT32(21U, logger.status().rows);  // 0, 50 .. 1000 ms
     logger.requestStop();
-    logger.service(view, units, DataSource::Demo, nullptr, 1010U);
+    logger.service(view, units, DataSource::Demo, nullptr, false, 1010U);
     TEST_ASSERT_FALSE(logger.status().recording);
     TEST_ASSERT_EQUAL(1, sink.closes);
     TEST_ASSERT_EQUAL_UINT32(22U, countLines(sink.data));  // header + 21 rows
@@ -161,17 +163,17 @@ void test_logger_reports_missing_card_and_write_errors() {
     const CompositeTelemetryView view(state, racechrono);
     const UnitSettings units{};
     logger.requestStart();
-    logger.service(view, units, DataSource::Demo, nullptr, 0U);
+    logger.service(view, units, DataSource::Demo, nullptr, false, 0U);
     TEST_ASSERT_FALSE(logger.status().recording);
     TEST_ASSERT_EQUAL(LogError::NoCard, logger.status().error);
 
     sink.card = true;
     logger.requestStart();
-    logger.service(view, units, DataSource::Demo, nullptr, 3000U);
+    logger.service(view, units, DataSource::Demo, nullptr, false, 3000U);
     TEST_ASSERT_TRUE(logger.status().recording);
     sink.fail_writes = true;
     for (uint32_t t = 3000U; t <= 5000U; t += 50U)
-        logger.service(view, units, DataSource::Demo, nullptr, t);
+        logger.service(view, units, DataSource::Demo, nullptr, false, t);
     TEST_ASSERT_FALSE(logger.status().recording);
     TEST_ASSERT_EQUAL(LogError::WriteFailed, logger.status().error);
 }
@@ -187,8 +189,49 @@ void test_settings_normalize_repairs_fields_and_rejects_other_versions() {
     TEST_ASSERT_FALSE(settings.normalize());
 }
 
+void test_available_list_orders_engine_racechrono_and_odometer() {
+    const LogParameterList without = LogParameterList::build(DataSource::Demo, nullptr, false);
+    const LogParameterList with = LogParameterList::build(DataSource::Demo, nullptr, true);
+    TEST_ASSERT_TRUE(without.countOf(LogSource::Engine) > 0U);
+    TEST_ASSERT_EQUAL_UINT32(0U, without.countOf(LogSource::RaceChrono));
+    TEST_ASSERT_TRUE(with.countOf(LogSource::RaceChrono) > 0U);
+    TEST_ASSERT_TRUE(without.countOf(LogSource::Odometer) > 0U);
+    TEST_ASSERT_EQUAL(LogSource::Engine, with.sourceOf(with.at(0)));
+    TEST_ASSERT_EQUAL(LogSource::Odometer, with.sourceOf(with.at(with.count() - 1U)));
+    TEST_ASSERT_EQUAL_STRING("DEMO", with.tagOf(ParameterId::Rpm));
+    TEST_ASSERT_EQUAL_STRING("ODO", with.tagOf(ParameterId::Odometer));
+    TEST_ASSERT_EQUAL_STRING("N/A", without.tagOf(ParameterId::RcLapTime));
+    for (std::size_t i = 0U; i < with.count(); ++i)
+        TEST_ASSERT_FALSE(with.sourceOf(with.at(i)) == LogSource::Engine && isRaceChronoParameter(with.at(i)));
+}
+
+void test_manual_selection_logs_unavailable_parameters_as_empty_columns() {
+    MemorySink sink;
+    DataLogger logger(&sink);
+    VehicleState state;
+    RaceChronoTelemetry racechrono;
+    const CompositeTelemetryView view(state, racechrono);
+    LogSettings settings;
+    settings.custom_selection = true;
+    settings.setSelected(ParameterId::RcLapTime, true);  // RaceChrono off: not provided
+    settings.setSelected(ParameterId::Rpm, true);
+    logger.setSettings(settings);
+    const UnitSettings units{};
+    state.set(ParameterId::Rpm, 3000.0f, 0U);
+    logger.requestStart();
+    logger.service(view, units, DataSource::Demo, nullptr, false, 0U);
+    logger.requestStop();
+    logger.service(view, units, DataSource::Demo, nullptr, false, 10U);
+    TEST_ASSERT_EQUAL_UINT32(2U, logger.status().columns);
+    // Available columns first, the unavailable one last and empty.
+    TEST_ASSERT_EQUAL(0, std::strncmp(sink.data.c_str(), "Time [s],RPM [rpm],LAP TIME", 27));
+    TEST_ASSERT_NOT_NULL(std::strstr(sink.data.c_str(), "\n0.000,3000,\n"));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_available_list_orders_engine_racechrono_and_odometer);
+    RUN_TEST(test_manual_selection_logs_unavailable_parameters_as_empty_columns);
     RUN_TEST(test_auto_start_needs_a_valid_value_above_the_threshold);
     RUN_TEST(test_auto_stop_waits_for_the_stop_delay);
     RUN_TEST(test_manual_log_is_not_stopped_by_the_condition_and_stop_disarms_auto);

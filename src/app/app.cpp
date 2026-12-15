@@ -216,7 +216,8 @@ void App::serviceLogging(uint32_t now_ms) {
     if (configActive()) return;  // the web page reads the card
 #endif
     const CompositeTelemetryView view = telemetryView();
-    logger_->service(view, config_.units, config_.data_source, decoder_.profile(), now_ms);
+    logger_->service(view, config_.units, config_.data_source, decoder_.profile(),
+                     config_.racechrono.enabled, now_ms);
     if (logger_->takeSettingsChanged()) NvsLogSettingsStore{}.save(logger_->settings());
 }
 

@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-#include "ecu/parameter_capabilities.h"
+#include "logging/log_parameters.h"
 #include "logging/large_alloc.h"
 #include "logging/log_csv.h"
 
@@ -42,7 +42,7 @@ bool DataLogger::flush() {
 }
 
 bool DataLogger::start(const UnitSettings& units, DataSource source,
-                       const CanProfile* profile, uint32_t now_ms) {
+                       const CanProfile* profile, bool racechrono_enabled, uint32_t now_ms) {
     status_.error = LogError::None;
     if (sink_ == nullptr || !sink_->available()) {
         status_.error = LogError::NoCard;
@@ -55,15 +55,21 @@ bool DataLogger::start(const UnitSettings& units, DataSource source,
         status_.error = LogError::OutOfMemory;
         return false;
     }
+    // Columns: available values in source order (engine, RaceChrono,
+    // odometer); a manual selection may add values not provided now, which
+    // stay empty in the log.
     std::size_t count = 0U;
+    const LogParameterList available = LogParameterList::build(source, profile, racechrono_enabled);
+    for (std::size_t i = 0U; i < available.count(); ++i)
+        if (!settings_.custom_selection || settings_.isSelected(available.at(i)))
+            parameters_[count++] = available.at(i);
     if (settings_.custom_selection) {
-        for (std::size_t i = 0U; i < parameterCount(); ++i)
-            if (settings_.isSelected(static_cast<ParameterId>(i)))
-                parameters_[count++] = static_cast<ParameterId>(i);
-    } else {
-        const ParameterCapabilities capabilities = ParameterCapabilities::forSource(source, profile);
-        for (std::size_t i = 0U; i < capabilities.count() && count < parameterCount(); ++i)
-            parameters_[count++] = capabilities.at(i);
+        for (std::size_t i = 0U; i < parameterCount(); ++i) {
+            const auto parameter = static_cast<ParameterId>(i);
+            if (settings_.isSelected(parameter) &&
+                available.sourceOf(parameter) == LogSource::Unavailable)
+                parameters_[count++] = parameter;
+        }
     }
     if (count == 0U) {
         releaseSession();
@@ -101,7 +107,8 @@ void DataLogger::stop(LogError error) {
 }
 
 void DataLogger::service(const CompositeTelemetryView& view, const UnitSettings& units,
-                         DataSource source, const CanProfile* profile, uint32_t now_ms) {
+                         DataSource source, const CanProfile* profile, bool racechrono_enabled,
+                         uint32_t now_ms) {
     if (!status_.recording &&
         (!card_polled_ || now_ms - last_card_poll_ms_ >= kCardPollMs)) {
         card_polled_ = true;
@@ -113,7 +120,7 @@ void DataLogger::service(const CompositeTelemetryView& view, const UnitSettings&
     const LogCommand command = trigger_.update(settings_, view.get(settings_.trigger),
                                                status_.recording, now_ms);
     if (command == LogCommand::Start) {
-        if (start(units, source, profile, now_ms)) status_.manual = trigger_.manual();
+        if (start(units, source, profile, racechrono_enabled, now_ms)) status_.manual = trigger_.manual();
         else trigger_.manualStop();  // do not retry every frame; wait for a new trigger
     } else if (command == LogCommand::Stop) {
         stop(LogError::None);

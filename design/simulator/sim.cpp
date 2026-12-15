@@ -166,7 +166,7 @@ void frame() {
     // DEMO data never counts towards the odometer, exactly as on the board.
     odometer.integrate(selectDistanceSpeed(odometer.settings(), view,
                                            telemetry.demoActive()), now);
-    logger.service(view, config.units, config.data_source, nullptr, now);
+    logger.service(view, config.units, config.data_source, nullptr, config.racechrono.enabled, now);
     if (scheduler.takeShift(now)) {
         warnings.evaluate(config, view, now);
         ui.updateShiftLight(telemetry.state(), now, config.shift);

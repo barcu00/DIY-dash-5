@@ -27,6 +27,7 @@ enum LoggingAction : intptr_t {
     kLogListDefault,
     kLogListDone,
     kLogListToggle,
+    kLogListShowAll,
 };
 constexpr std::size_t kListRows = 7U;
 constexpr std::size_t kListPerPage = 14U;
@@ -217,12 +218,17 @@ void Ui::refreshLoggingSettings() {
         lv_obj_set_style_text_color(page.record_state, UiTheme::muted(), 0);
     }
 
+    const LogParameterList available = LogParameterList::build(
+        settingsConfig().data_source, active_profile_, settingsConfig().racechrono.enabled);
     if (settings.custom_selection)
-        std::snprintf(text, sizeof(text), "%u selected",
+        std::snprintf(text, sizeof(text), "%u selected by hand",
                       static_cast<unsigned>(settings.selectedCount()));
     else
-        std::snprintf(text, sizeof(text), "All supported by the source (%u)",
-                      static_cast<unsigned>(capabilities_.count()));
+        std::snprintf(text, sizeof(text), "All available: %u %s, %u RC, %u ODO",
+                      static_cast<unsigned>(available.countOf(LogSource::Engine)),
+                      settingsConfig().data_source == DataSource::Demo ? "DEMO" : "CAN",
+                      static_cast<unsigned>(available.countOf(LogSource::RaceChrono)),
+                      static_cast<unsigned>(available.countOf(LogSource::Odometer)));
     setText(page.parameters_summary, text);
 }
 
@@ -248,7 +254,9 @@ void Ui::renderLoggingList() {
     page.comparator_dropdown = page.threshold_field = page.stop_dropdown = nullptr;
     page.parameters_summary = nullptr;
     const LogSettings& settings = logger_->settings();
-    const std::size_t total = capabilities_.count();
+    page.available = LogParameterList::build(settingsConfig().data_source, active_profile_,
+                                             settingsConfig().racechrono.enabled);
+    const std::size_t total = page.show_all ? parameterCount() : page.available.count();
     const std::size_t pages = total == 0U ? 1U : (total + kListPerPage - 1U) / kListPerPage;
     if (page.list_page >= pages) page.list_page = pages - 1U;
 
@@ -256,15 +264,21 @@ void Ui::renderLoggingList() {
     for (std::size_t slot = 0U; slot < kListPerPage; ++slot) {
         const std::size_t index = page.list_page * kListPerPage + slot;
         if (index >= total) break;
-        const ParameterId parameter = capabilities_.at(index);
+        const ParameterId parameter = page.show_all ? static_cast<ParameterId>(index)
+                                                    : page.available.at(index);
         page.list_parameters[slot] = parameter;
         lv_obj_t* box = lv_checkbox_create(page.panel);
-        lv_checkbox_set_text(box, parameterDescriptor(parameter).short_name);
+        char name[40];
+        std::snprintf(name, sizeof(name), "%s  %s", parameterDescriptor(parameter).short_name,
+                      page.available.tagOf(parameter));
+        lv_checkbox_set_text(box, name);
         darkCheckbox(box);
         lv_obj_set_style_text_font(box, &lv_font_montserrat_16, 0);
         lv_obj_set_pos(box, slot < kListRows ? 16 : 400,
                        8 + static_cast<int>(slot % kListRows) * 38);
-        const bool checked = settings.custom_selection ? settings.isSelected(parameter) : true;
+        const bool checked = settings.custom_selection
+            ? settings.isSelected(parameter)
+            : page.available.sourceOf(parameter) != LogSource::Unavailable;
         if (checked) lv_obj_add_state(box, LV_STATE_CHECKED);
         lv_obj_add_event_cb(box, loggingEvent, LV_EVENT_VALUE_CHANGED,
                             reinterpret_cast<void*>(kLogListToggle));
@@ -276,10 +290,12 @@ void Ui::renderLoggingList() {
     button(page.panel, "<", 0, 284, 64, 56, loggingEvent, kLogListPrevious);
     page.list_page_label = label(page.panel, text, 76, 302, &lv_font_montserrat_16);
     button(page.panel, ">", 150, 284, 64, 56, loggingEvent, kLogListNext);
-    button(page.panel, "ALL", 236, 284, 110, 56, loggingEvent, kLogListAll);
-    button(page.panel, "NONE", 356, 284, 110, 56, loggingEvent, kLogListNone);
-    button(page.panel, "DEFAULT", 476, 284, 130, 56, loggingEvent, kLogListDefault);
-    button(page.panel, "DONE", 618, 284, 150, 56, loggingEvent, kLogListDone, true);
+    button(page.panel, "ALL", 226, 284, 88, 56, loggingEvent, kLogListAll);
+    button(page.panel, "NONE", 322, 284, 88, 56, loggingEvent, kLogListNone);
+    button(page.panel, "DEFAULT", 418, 284, 112, 56, loggingEvent, kLogListDefault);
+    button(page.panel, page.show_all ? "AVAILABLE" : "SHOW ALL", 538, 284, 124, 56,
+           loggingEvent, kLogListShowAll);
+    button(page.panel, "DONE", 670, 284, 98, 56, loggingEvent, kLogListDone, true);
 }
 
 void Ui::scheduleLoggingRender(uint8_t view) {
@@ -343,10 +359,16 @@ void Ui::loggingEvent(lv_event_t* event) {
             return;
         case kLogListAll:
         case kLogListNone:
-            if (!settings.custom_selection) settings.selected.fill(0U);
+            // ALL / NONE act on the list shown (available or all parameters).
+            if (!settings.custom_selection) {
+                settings.selected.fill(0U);
+                for (std::size_t i = 0U; i < page.available.count(); ++i)
+                    settings.setSelected(page.available.at(i), true);
+            }
             settings.custom_selection = true;
-            for (std::size_t i = 0U; i < self->capabilities_.count(); ++i)
-                settings.setSelected(self->capabilities_.at(i), action == kLogListAll);
+            for (std::size_t i = 0U; i < (page.show_all ? parameterCount() : page.available.count()); ++i)
+                settings.setSelected(page.show_all ? static_cast<ParameterId>(i) : page.available.at(i),
+                                     action == kLogListAll);
             logger.setSettings(settings);
             self->scheduleLoggingRender(2U);
             return;
@@ -354,6 +376,11 @@ void Ui::loggingEvent(lv_event_t* event) {
             settings.custom_selection = false;
             settings.selected.fill(0U);
             logger.setSettings(settings);
+            self->scheduleLoggingRender(2U);
+            return;
+        case kLogListShowAll:
+            page.show_all = !page.show_all;
+            page.list_page = 0U;
             self->scheduleLoggingRender(2U);
             return;
         case kLogListDone:
@@ -364,8 +391,8 @@ void Ui::loggingEvent(lv_event_t* event) {
             if (!settings.custom_selection) {
                 // Start from "all supported" so one click removes one parameter.
                 settings.selected.fill(0U);
-                for (std::size_t i = 0U; i < self->capabilities_.count(); ++i)
-                    settings.setSelected(self->capabilities_.at(i), true);
+                for (std::size_t i = 0U; i < page.available.count(); ++i)
+                    settings.setSelected(page.available.at(i), true);
                 settings.custom_selection = true;
             }
             for (std::size_t slot = 0U; slot < page.list_boxes.size(); ++slot)
