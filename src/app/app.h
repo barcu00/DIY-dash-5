@@ -21,6 +21,9 @@
 #include "logging/data_logger.h"
 
 class SdLogSink;
+#if defined(DIY_DASH_WIFI)
+class ConfigPortal;
+#endif
 
 class App {
 public:
@@ -57,6 +60,12 @@ private:
     // Created in PSRAM in begin(): only the pointers cost internal RAM.
     SdLogSink* sd_card_ = nullptr;
     DataLogger* logger_ = nullptr;
+#if defined(DIY_DASH_WIFI)
+    ConfigPortal* portal_ = nullptr;
+    uint32_t config_refresh_ms_ = 0U;
+    void serviceConfigMode(uint32_t now_ms);
+    bool configActive() const;
+#endif
     uint32_t odometer_load_retry_ms_ = 0U;
     bool ready_ = false;
 };

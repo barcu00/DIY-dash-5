@@ -56,6 +56,15 @@ public:
     bool takeRaceChronoRestart();
     void setOdometer(OdometerModel* odometer) { odometer_ = odometer; }
     void setLogger(DataLogger* logger) { logger_ = logger; }
+#if defined(DIY_DASH_WIFI)
+    // CONFIG mode (Wi-Fi access point): requested from SETTINGS > SYSTEM.
+    bool takeConfigModeRequest();
+    bool takeConfigModeExit();
+    void showConfigScreen(const char* ssid, const char* password, const char* address);
+    void updateConfigScreen(unsigned clients);
+    void showConfigFailed();
+    void closeConfigScreen();
+#endif
     static void spinDecreaseEvent(lv_event_t* event);
     static void spinIncreaseEvent(lv_event_t* event);
 private:
@@ -107,6 +116,15 @@ private:
     void scheduleLoggingRender(uint8_t view);
     static void loggingRenderAsync(void* data);
     static void loggingEvent(lv_event_t* event);
+#if defined(DIY_DASH_WIFI)
+    void addConfigButton(lv_obj_t* panel);
+    static void configEvent(lv_event_t* event);
+    lv_obj_t* config_screen_ = nullptr;
+    lv_obj_t* config_clients_ = nullptr;
+    unsigned config_clients_shown_ = 0U;
+    bool config_request_ = false;
+    bool config_exit_ = false;
+#endif
     void clearSettingsWidgets();
     void createNavigation(lv_obj_t* parent, Page active);
     void applyLayout(Page page, const AppConfig& config);

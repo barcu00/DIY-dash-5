@@ -7,6 +7,9 @@
 #include "odometer/distance_source.h"
 #include "settings/nvs_log_settings_store.h"
 #include "storage/sd_log_sink.h"
+#if defined(DIY_DASH_WIFI)
+#include "net/config_portal.h"
+#endif
 
 bool App::begin() {
     config_repository_.load(config_);
@@ -56,6 +59,9 @@ void App::loop() {
 
     const uint32_t now = millis();
     serviceConfigCommit(now);
+#if defined(DIY_DASH_WIFI)
+    serviceConfigMode(now);
+#endif
     if (ui_.takeRaceChronoRestart()) racechrono_runtime_.restart(now);
     CanFrame frame;
     // Drain enough per pass to keep up with ~2 kfps buses while a render
@@ -171,10 +177,60 @@ void App::beginLogging() {
 
 void App::serviceLogging(uint32_t now_ms) {
     if (logger_ == nullptr) return;
+#if defined(DIY_DASH_WIFI)
+    if (configActive()) return;  // the web page reads the card
+#endif
     const CompositeTelemetryView view = telemetryView();
     logger_->service(view, config_.units, config_.data_source, decoder_.profile(), now_ms);
     if (logger_->takeSettingsChanged()) NvsLogSettingsStore{}.save(logger_->settings());
 }
+
+#if defined(DIY_DASH_WIFI)
+bool App::configActive() const { return portal_ != nullptr && portal_->active(); }
+
+// CONFIG mode pauses the dash: RaceChrono BLE and logging stop so that
+// Wi-Fi gets the internal RAM, and everything returns on EXIT CONFIG.
+void App::serviceConfigMode(uint32_t now_ms) {
+    if (ui_.takeConfigModeRequest() && !configActive()) {
+        if (logger_ != nullptr && logger_->status().recording) {
+            logger_->requestStop();
+            serviceLogging(now_ms);
+        }
+        racechrono_runtime_.setEnabled(false, now_ms);
+        if (portal_ == nullptr) portal_ = createLarge<ConfigPortal>();
+        const bool started = portal_ != nullptr && portal_->start();
+        Serial.printf("[WIFI] CONFIG %s, internal RAM free=%u\n", started ? "started" : "FAILED",
+                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+        if (board_.lock()) {
+            if (started)
+                ui_.showConfigScreen(portal_->info().ssid.data(), portal_->info().password.data(),
+                                     portal_->info().address.data());
+            else
+                ui_.showConfigFailed();
+            board_.unlock();
+        }
+        if (!started) racechrono_runtime_.setEnabled(config_.racechrono.enabled, now_ms);
+        config_refresh_ms_ = now_ms;
+    }
+    if (ui_.takeConfigModeExit()) {
+        if (portal_ != nullptr) portal_->stop();
+        racechrono_runtime_.setEnabled(config_.racechrono.enabled, now_ms);
+        if (board_.lock()) {
+            ui_.closeConfigScreen();
+            board_.unlock();
+        }
+        Serial.printf("[WIFI] CONFIG closed, internal RAM free=%u\n",
+                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+    }
+    if (configActive() && now_ms - config_refresh_ms_ >= 1000U) {
+        config_refresh_ms_ = now_ms;
+        if (board_.lock(10)) {
+            ui_.updateConfigScreen(portal_->clients());
+            board_.unlock();
+        }
+    }
+}
+#endif
 
 void App::serviceOdometer(uint32_t now_ms) {
     const CompositeTelemetryView view = telemetryView();

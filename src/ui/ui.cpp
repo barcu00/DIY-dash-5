@@ -537,6 +537,9 @@ void Ui::createSystemSettings(lv_obj_t* panel) {
                settingsResetEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(
                    SettingsResetTarget::Factory)));
+#if defined(DIY_DASH_WIFI)
+    addConfigButton(panel);
+#endif
 }
 
 void Ui::update(const CompositeTelemetryView& state,
