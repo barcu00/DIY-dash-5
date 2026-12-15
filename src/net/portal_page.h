@@ -24,6 +24,7 @@ button,a.b{cursor:pointer;color:var(--accent);text-decoration:none}button.del{co
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}
 th{color:var(--muted);font-weight:500;text-align:left;padding:4px}td{padding:3px 4px;border-top:1px solid var(--line)}
 td input:not([type=checkbox]),td select{width:100%;min-width:64px;padding:4px 5px}
+td select.param{min-width:160px}
 .muted{color:var(--muted)}.n{font-variant-numeric:tabular-nums}
 #save{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;justify-content:center;align-items:center}
 #save button{background:var(--accent);color:#000;border-color:var(--accent);font-weight:600;padding:9px 22px}
@@ -98,7 +99,7 @@ function viewCustom(v){
  const t=el('table',{},el('tr',{},...['#','CAN ID','29-bit','DLC','Byte','Type','Big end.','Parameter','Flag','Bit','Inv.','Scale','Offset','Min','Max','Timeout ms',''].map(h=>el('th',{},h))));
  P.signals.forEach((s,i)=>t.append(el('tr',{},el('td',{className:'n'},String(i+1)),el('td',{},hex(s,'id')),el('td',{},chk(s,'ext')),
   el('td',{},sel(s,'dlc',[1,2,3,4,5,6,7,8].map(n=>[n,String(n)]))),el('td',{},sel(s,'byte',[0,1,2,3,4,5,6,7].map(n=>[n,String(n)]))),
-  el('td',{},sel(s,'type',types)),el('td',{},chk(s,'big')),el('td',{},sel(s,'p',K.parameters.map(x=>[x.id,x.short]))),
+  el('td',{},sel(s,'type',types)),el('td',{},chk(s,'big')),el('td',{},Object.assign(sel(s,'p',K.parameters.map(x=>[x.id,x.short])),{className:'param'})),
   el('td',{},chk(s,'flag')),el('td',{},num(s,'bit')),el('td',{},chk(s,'inv')),el('td',{},num(s,'scale','any')),el('td',{},num(s,'offset','any')),
   el('td',{},num(s,'min','any')),el('td',{},num(s,'max','any')),el('td',{},num(s,'timeout',50)),
   el('td',{},el('button',{className:'del',on:['click',()=>{P.signals.splice(i,1);render()}]},'x')))));
@@ -132,7 +133,8 @@ function viewTiles(v){
  const tiles=C.banks[edit.page][edit.layout]||[];const opts=K.parameters.map(x=>[x.id,x.short+(x.supported?'':' (n/a)')]);
  const t=el('table',{},el('tr',{},...['Slot','Parameter','Show','Dec.','Warn','Below','Limit','Reset','Delay ms','Bar','Min','Ready','Red','Max','Flag'].map(h=>el('th',{},h))));
  tiles.forEach((x,i)=>{const w=x.w,b=x.bar;const unit=unitOf(x.p);
-  t.append(el('tr',{},el('td',{className:'n'},String(i+1)),el('td',{},sel(x,'p',opts)),el('td',{},chk(x,'v')),
+  const ps=sel(x,'p',opts);ps.className='param';
+  t.append(el('tr',{},el('td',{className:'n'},String(i+1)),el('td',{},ps),el('td',{},chk(x,'v')),
    el('td',{},sel(x,'d',[[0,'0'],[1,'1'],[2,'2'],[3,'3']])),el('td',{},chk(w,'on')),el('td',{},chk(w,'below')),
    el('td',{},num(w,'th',0.1)),el('td',{},num(w,'hy',0.1)),el('td',{},num(w,'delay',50)),el('td',{},chk(b,'on')),
    el('td',{},num(b,'min',1)),el('td',{},num(b,'ready',1)),el('td',{},num(b,'red',1)),el('td',{},num(b,'max',1)),
