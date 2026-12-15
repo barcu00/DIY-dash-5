@@ -33,8 +33,8 @@ button.del{color:var(--red)}button:disabled{opacity:.4;cursor:default}
 .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;text-align:left;color:var(--fg)}
 .card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.card b{font-size:15px}
 .screen{position:relative;width:100%;aspect-ratio:800/480;background:#000 center/100% 100% no-repeat;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.screen .t{position:absolute;border:2px solid rgba(0,213,244,.55);border-radius:5px;background:rgba(0,0,0,.62);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:clamp(9px,1.5vw,14px);font-weight:600;cursor:pointer;text-align:center;padding:2px;overflow:hidden}
-.screen .t:hover{background:rgba(0,0,0,.45)}
+.screen .t{position:absolute;border:2px solid rgba(0,213,244,.55);border-radius:5px;background:rgba(0,0,0,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:clamp(9px,1.5vw,14px);font-weight:600;cursor:pointer;text-align:center;padding:2px;overflow:hidden}
+.screen .t:hover{background:rgba(0,0,0,.35)}
 .screen .t i{font-style:normal;color:var(--muted);font-size:.75em}
 .screen .t.off{opacity:.55;border-style:dashed;border-color:#707780}.screen .t.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
 .screen .t.warn{color:var(--warn)}
