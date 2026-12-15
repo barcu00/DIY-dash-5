@@ -38,6 +38,12 @@ private:
     void beginOdometer(uint32_t now_ms);
     void serviceOdometer(uint32_t now_ms);
     void beginLogging();
+    // Start screen image from the TF card, shown while the dash starts.
+    void showSplash();
+    void releaseSplash();
+    lv_obj_t* splash_screen_ = nullptr;
+    uint8_t* splash_pixels_ = nullptr;
+    lv_img_dsc_t splash_image_{};
     void serviceLogging(uint32_t now_ms);
     CompositeTelemetryView telemetryView() const;
 

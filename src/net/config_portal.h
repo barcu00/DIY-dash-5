@@ -64,6 +64,8 @@ private:
     static esp_err_t handleLogFile(httpd_req_t* request);
     static esp_err_t handleLogDelete(httpd_req_t* request);
     static esp_err_t handleProfileCopy(httpd_req_t* request);
+    static esp_err_t handleSplashUpload(httpd_req_t* request);
+    static esp_err_t handleSplashDelete(httpd_req_t* request);
 
     httpd_handle_t server_ = nullptr;
     Info info_{};

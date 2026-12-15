@@ -9,7 +9,9 @@
 #include <esp_random.h>
 #include <esp_vfs_fat.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -18,6 +20,7 @@
 #include "logging/large_alloc.h"
 #include "net/config_json.h"
 #include "net/portal_page.h"
+#include "storage/splash_image.h"
 #include "settings/nvs_config_backend.h"
 
 namespace {
@@ -212,6 +215,8 @@ bool ConfigPortal::start() {
         {"/logs/*", HTTP_GET, handleLogFile, this},
         {"/api/logs/*", HTTP_DELETE, handleLogDelete, this},
         {"/api/profile/copy/*", HTTP_GET, handleProfileCopy, this},
+        {"/api/splash", HTTP_POST, handleSplashUpload, this},
+        {"/api/splash", HTTP_DELETE, handleSplashDelete, this},
     };
     for (const httpd_uri_t& route : routes) httpd_register_uri_handler(server_, &route);
     Serial.printf("[WIFI] CONFIG %s at http://%s\n", info_.ssid.data(), info_.address.data());
@@ -352,7 +357,8 @@ esp_err_t ConfigPortal::handleStatus(httpd_req_t* request) {
     const bool card = esp_vfs_fat_info("/sdcard", &total, &free) == ESP_OK;
     char json[192];
     std::snprintf(json, sizeof(json),
-                  "{\"board\":\"%s\",\"card\":%s,\"total\":%llu,\"free\":%llu,\"heap\":%u}",
+                  "{\"board\":\"%s\",\"card\":%s,\"total\":%llu,\"free\":%llu,\"heap\":%u,"
+                  "\"splash\":%s}",
 #if defined(BOARD_WAVESHARE_ESP32_S3_TOUCH_LCD_7)
                   "Waveshare 7 inch",
 #else
@@ -360,9 +366,57 @@ esp_err_t ConfigPortal::handleStatus(httpd_req_t* request) {
 #endif
                   card ? "true" : "false", static_cast<unsigned long long>(total),
                   static_cast<unsigned long long>(free),
-                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                  card && access(SplashImage::kPath, F_OK) == 0 ? "true" : "false");
     httpd_resp_set_type(request, "application/json");
     return httpd_resp_send(request, json, HTTPD_RESP_USE_STRLEN);
+}
+
+// Start screen image, already converted by the page: streamed to the card
+// through a temporary file, so a broken upload never replaces a good one.
+esp_err_t ConfigPortal::handleSplashUpload(httpd_req_t* request) {
+    if (request->content_len != SplashImage::kFileBytes)
+        return sendError(request, "400 Bad Request", "The image must be converted by this page");
+    uint64_t total = 0U, free = 0U;
+    if (esp_vfs_fat_info("/sdcard", &total, &free) != ESP_OK)
+        return sendError(request, "409 Conflict", "Insert a TF card first");
+    char* buffer = static_cast<char*>(allocateLarge(kChunk));
+    FILE* file = buffer != nullptr ? std::fopen(SplashImage::kTemporaryPath, "wb") : nullptr;
+    if (file == nullptr) {
+        releaseLarge(buffer);
+        return sendError(request, "500 Internal Server Error", "Cannot write the card");
+    }
+    std::size_t received = 0U;
+    bool ok = true;
+    while (ok && received < SplashImage::kFileBytes) {
+        const std::size_t want = std::min(kChunk, SplashImage::kFileBytes - received);
+        const int part = httpd_req_recv(request, buffer, want);
+        if (part <= 0) {
+            ok = false;
+            break;
+        }
+        if (received == 0U && (part < static_cast<int>(SplashImage::kHeaderBytes) ||
+                               !SplashImage::validHeader(reinterpret_cast<uint8_t*>(buffer))))
+            ok = false;
+        ok = ok && std::fwrite(buffer, 1U, static_cast<std::size_t>(part), file) ==
+                       static_cast<std::size_t>(part);
+        received += static_cast<std::size_t>(part);
+    }
+    ok = std::fclose(file) == 0 && ok;
+    releaseLarge(buffer);
+    if (!ok) {
+        std::remove(SplashImage::kTemporaryPath);
+        return sendError(request, "400 Bad Request", "Upload failed");
+    }
+    std::remove(SplashImage::kPath);
+    if (std::rename(SplashImage::kTemporaryPath, SplashImage::kPath) != 0)
+        return sendError(request, "500 Internal Server Error", "Cannot write the card");
+    return httpd_resp_sendstr(request, "{\"saved\":true}");
+}
+
+esp_err_t ConfigPortal::handleSplashDelete(httpd_req_t* request) {
+    std::remove(SplashImage::kPath);
+    return httpd_resp_sendstr(request, "{\"deleted\":true}");
 }
 
 esp_err_t ConfigPortal::handleCatalog(httpd_req_t* request) {

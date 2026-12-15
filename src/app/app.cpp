@@ -8,6 +8,9 @@
 #include "settings/nvs_custom_profile_store.h"
 #include "settings/nvs_log_settings_store.h"
 #include "storage/sd_log_sink.h"
+#include "storage/splash_image.h"
+
+#include <cstdio>
 #if defined(DIY_DASH_WIFI)
 #include "net/config_portal.h"
 #endif
@@ -33,10 +36,12 @@ bool App::begin() {
 
     beginOdometer(now);
     beginLogging();
+    showSplash();
     ui_.setOdometer(&odometer_);
     ui_.setLogger(logger_);
     ui_.setCustomProfile(custom_profile_);
     ui_.begin(config_, board_);
+    releaseSplash();
     telemetry_.update(now);
     const UiRuntimeStatus status = runtimeStatus(now);
     const CompositeTelemetryView combined = telemetryView();
@@ -168,6 +173,55 @@ void App::beginOdometer(uint32_t now_ms) {
                   : result == OdometerLoadResult::Corrupt ? "corrupt record, reset"
                                                           : "storage unavailable",
                   odometer_.odometerKm());
+}
+
+void App::showSplash() {
+    if (sd_card_ == nullptr) return;
+    const uint32_t start = millis();
+    while (!sd_card_->available() && millis() - start < 1500U) delay(20);  // card mounts in its task
+    if (!sd_card_->available()) return;
+    FILE* file = std::fopen(SplashImage::kPath, "rb");
+    if (file == nullptr) return;
+    uint8_t header[SplashImage::kHeaderBytes] = {};
+    bool ok = std::fread(header, 1U, sizeof(header), file) == sizeof(header) &&
+              SplashImage::validHeader(header);
+    if (ok) {
+        splash_pixels_ = static_cast<uint8_t*>(allocateLarge(SplashImage::kPixelBytes));
+        ok = splash_pixels_ != nullptr &&
+             std::fread(splash_pixels_, 1U, SplashImage::kPixelBytes, file) == SplashImage::kPixelBytes;
+    }
+    std::fclose(file);
+    if (!ok) {
+        releaseLarge(splash_pixels_);
+        splash_pixels_ = nullptr;
+        Serial.println("[DIY Dash] start image on the card is not valid");
+        return;
+    }
+    splash_image_ = lv_img_dsc_t{};
+    splash_image_.header.cf = LV_IMG_CF_TRUE_COLOR;
+    splash_image_.header.w = SplashImage::kWidth;
+    splash_image_.header.h = SplashImage::kHeight;
+    splash_image_.data_size = SplashImage::kPixelBytes;
+    splash_image_.data = splash_pixels_;
+    splash_screen_ = lv_obj_create(nullptr);
+    lv_obj_set_style_bg_color(splash_screen_, lv_color_black(), 0);
+    lv_obj_set_style_pad_all(splash_screen_, 0, 0);
+    lv_obj_set_style_border_width(splash_screen_, 0, 0);
+    lv_obj_t* image = lv_img_create(splash_screen_);
+    lv_img_set_src(image, &splash_image_);
+    lv_obj_set_pos(image, 0, 0);
+    lv_scr_load(splash_screen_);
+    lv_refr_now(nullptr);
+    delay(SplashImage::kShowMs);
+}
+
+void App::releaseSplash() {
+    if (splash_screen_ == nullptr) return;
+    lv_img_cache_invalidate_src(&splash_image_);
+    lv_obj_del(splash_screen_);
+    splash_screen_ = nullptr;
+    releaseLarge(splash_pixels_);
+    splash_pixels_ = nullptr;
 }
 
 void App::loadCustomProfile() {

@@ -14,6 +14,7 @@
 #include "logging/log_parameters.h"
 #include "telemetry/parameter_registry.h"
 #include "ui/dashboard_layout.h"
+#include "ui/tile_engine.h"
 
 void* LargeAllocator::allocate(std::size_t size) { return allocateLarge(size); }
 void LargeAllocator::deallocate(void* pointer) { releaseLarge(pointer); }
@@ -122,6 +123,7 @@ void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDo
     units["pressure"] = static_cast<unsigned>(config.units.pressure);
     units["speed"] = static_cast<unsigned>(config.units.speed);
     units["mixture"] = static_cast<unsigned>(config.units.mixture);
+    units["stoich"] = config.units.stoich_afr;
     JsonObject layouts = document["layouts"].to<JsonObject>();
     layouts["dash"] = static_cast<unsigned>(config.dash_layout);
     layouts["track"] = static_cast<unsigned>(config.track_layout);
@@ -190,6 +192,7 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
             config.units.speed = static_cast<SpeedUnit>(units["speed"].as<unsigned>());
         if (units["mixture"].is<unsigned>() && units["mixture"].as<unsigned>() <= 1U)
             config.units.mixture = static_cast<MixtureUnit>(units["mixture"].as<unsigned>());
+        readNumber(units["stoich"], config.units.stoich_afr);
     }
     JsonVariantConst layouts = source["layouts"];
     if (layouts.is<JsonObjectConst>()) {
@@ -261,12 +264,35 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
     JsonArray order = document["logOrder"].to<JsonArray>();
     for (std::size_t i = 0U; i < loggable.count(); ++i)
         order.add(static_cast<unsigned>(loggable.at(i)));
+    // Layout drawings for the visual editor: every slot's rectangle on the
+    // 800 x 480 screen (all tiles shown), plus the RPM bar or dial.
+    AppConfig* probe = createLarge<AppConfig>(config);
     JsonArray layouts = document["layouts"].to<JsonArray>();
     for (std::size_t i = 0U; i < kDashboardLayoutCount; ++i) {
+        const auto layout = static_cast<DashboardLayout>(i);
         JsonObject item = layouts.add<JsonObject>();
-        item["name"] = dashboardLayoutName(static_cast<DashboardLayout>(i));
-        item["slots"] = dashboardLayoutSlotCount(static_cast<DashboardLayout>(i));
+        item["name"] = dashboardLayoutName(layout);
+        item["slots"] = dashboardLayoutSlotCount(layout);
+        item["tachBar"] = layoutHasTachBar(layout);
+        item["dial"] = layoutIsDial(layout);
+        if (probe == nullptr) continue;
+        probe->dash_layout = layout;
+        for (TileConfig& tile : layoutTiles(*probe, PageId::Dash, layout)) tile.visible = true;
+        const TilePlacementList placements = TileEngine::placements(PageId::Dash, *probe);
+        JsonArray rects = item["rects"].to<JsonArray>();
+        for (std::size_t slot = 0U; slot < dashboardLayoutSlotCount(layout); ++slot) {
+            JsonArray rect = rects.add<JsonArray>();
+            for (std::size_t p = 0U; p < placements.count; ++p) {
+                if (placements.items[p].address.slot != slot) continue;
+                const TileGeometry& g = placements.items[p].geometry;
+                rect.add(g.x);
+                rect.add(g.y);
+                rect.add(g.width);
+                rect.add(g.height);
+            }
+        }
     }
+    destroyLarge(probe);
     JsonArray profiles = document["profiles"].to<JsonArray>();
     for (std::size_t i = 0U; i < CanProfileRegistry::count(); ++i) {
         const CanProfile* item = CanProfileRegistry::at(i);

@@ -87,6 +87,16 @@ void test_catalog_lists_every_parameter_layout_and_profile() {
     TEST_ASSERT_TRUE(document["profiles"].size() > 0U);
     TEST_ASSERT_EQUAL_STRING("FULL GRID", document["layouts"][0]["name"].as<const char*>());
     TEST_ASSERT_TRUE(document["logOrder"].size() > 0U);
+    // Visual editor: one rectangle per slot, inside the 800 x 480 screen.
+    for (std::size_t i = 0U; i < kDashboardLayoutCount; ++i) {
+        JsonArrayConst rects = document["layouts"][i]["rects"].as<JsonArrayConst>();
+        TEST_ASSERT_EQUAL_UINT32(document["layouts"][i]["slots"].as<unsigned>(), rects.size());
+        for (JsonArrayConst rect : rects) {
+            TEST_ASSERT_EQUAL_UINT32(4U, rect.size());
+            TEST_ASSERT_TRUE(rect[0].as<int>() >= 0 && rect[0].as<int>() + rect[2].as<int>() <= 800);
+            TEST_ASSERT_TRUE(rect[1].as<int>() >= 0 && rect[1].as<int>() + rect[3].as<int>() <= 480);
+        }
+    }
     TEST_ASSERT_EQUAL_STRING("ODO", document["parameters"][static_cast<unsigned>(ParameterId::Odometer)]["source"].as<const char*>());
 }
 
