@@ -19,6 +19,7 @@
 #include "odometer/odometer_model.h"
 #include "settings/nvs_odometer_store.h"
 #include "logging/data_logger.h"
+#include "ecu/custom_profile.h"
 
 class SdLogSink;
 #if defined(DIY_DASH_WIFI)
@@ -60,6 +61,12 @@ private:
     // Created in PSRAM in begin(): only the pointers cost internal RAM.
     SdLogSink* sd_card_ = nullptr;
     DataLogger* logger_ = nullptr;
+    // CUSTOM CAN profile (PSRAM): definition and the decoder view built
+    // from it. Two views so the decoder never sees one being rebuilt.
+    CustomCanProfile* custom_profile_ = nullptr;
+    CustomProfileRuntime* custom_runtime_ = nullptr;
+    void loadCustomProfile();
+    bool applyCustomProfile(const CustomCanProfile& profile, uint32_t now_ms);
 #if defined(DIY_DASH_WIFI)
     ConfigPortal* portal_ = nullptr;
     uint32_t config_refresh_ms_ = 0U;

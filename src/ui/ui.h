@@ -10,6 +10,7 @@
 #include "ecu/parameter_capabilities.h"
 #include "odometer/odometer_model.h"
 #include "logging/data_logger.h"
+#include "ecu/custom_profile.h"
 #include "settings/app_config.h"
 #include "telemetry/vehicle_state.h"
 #include "telemetry/composite_telemetry_view.h"
@@ -56,6 +57,11 @@ public:
     bool takeRaceChronoRestart();
     void setOdometer(OdometerModel* odometer) { odometer_ = odometer; }
     void setLogger(DataLogger* logger) { logger_ = logger; }
+    // CUSTOM CAN profile shown in its editor; a SAVE there is handed to
+    // the App through takeCustomProfileSave()/completeCustomProfileSave().
+    void setCustomProfile(const CustomCanProfile* profile) { custom_profile_ = profile; }
+    const CustomCanProfile* takeCustomProfileSave();
+    void completeCustomProfileSave(bool saved);
 #if defined(DIY_DASH_WIFI)
     // CONFIG mode (Wi-Fi access point): requested from SETTINGS > SYSTEM.
     bool takeConfigModeRequest();
@@ -118,6 +124,17 @@ private:
     void scheduleLoggingRender(uint8_t view);
     static void loggingRenderAsync(void* data);
     static void loggingEvent(lv_event_t* event);
+    void createCustomProfileSettings(lv_obj_t* panel);
+    void destroyCustomProfilePage();
+    void renderCustomList();
+    void renderCustomSignal();
+    void openHexEntry();
+    void scheduleCustomRender(uint8_t view);
+    static void customRenderAsync(void* data);
+    static void customEvent(lv_event_t* event);
+    const CustomCanProfile* custom_profile_ = nullptr;
+    struct CustomProfilePage* custom_page_ = nullptr;  // PSRAM, only while the page is open
+    bool custom_save_requested_ = false;
 #if defined(DIY_DASH_WIFI)
     void addConfigButton(lv_obj_t* panel);
     static void configEvent(lv_event_t* event);
@@ -144,6 +161,10 @@ private:
     void bindNumeric(lv_obj_t* widget,const char* title,float minimum,float maximum,
                      uint8_t decimals,const char* unit,bool slider=false);
     void openNumericEntry(std::size_t index);
+    void openNumericEntryFor(const NumericBinding& binding);
+    void openValueEntry(intptr_t action,const char* title,float value,float minimum,float maximum,
+                        uint8_t decimals,const char* unit);
+    void applyValueEntry(intptr_t action,float value);
     void refreshNumericEntry();
     void refreshNumericFields();
     void closeAuxiliary();
@@ -313,6 +334,9 @@ private:
     struct NumericBinding {
         lv_obj_t* widget=nullptr;const char* title="";float minimum=0,maximum=0;
         uint8_t decimals=0;const char* unit="";bool slider=false;
+        // Value entries without a widget (CUSTOM profile fields): applied
+        // through applyValueEntry(action, value).
+        intptr_t action=0;float value=0;
     };
     std::array<NumericBinding,16> numeric_bindings_{};
     std::size_t numeric_binding_count_=0;

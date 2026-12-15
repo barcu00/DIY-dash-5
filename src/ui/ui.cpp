@@ -142,6 +142,7 @@ void Ui::applyLayout(Page page, const AppConfig& config) {
 void Ui::clearSettingsWidgets() {
     numeric_binding_count_=0;
     destroyLoggingPage();
+    destroyCustomProfilePage();
     rpm_preview_blocks_.fill(nullptr);
     settings_status_ = nullptr;
     odometer_value_ = nullptr;
@@ -229,12 +230,16 @@ void Ui::showSettings(SettingsCategory category) {
         category == SettingsCategory::Units ? "UNITS" :
         category == SettingsCategory::Layouts ? "LAYOUTS" :
         category == SettingsCategory::Odometer ? "ODOMETER & TRIP" :
-        category == SettingsCategory::Logging ? "LOGGING" : "SYSTEM");
+        category == SettingsCategory::Logging ? "LOGGING" :
+        category == SettingsCategory::CustomProfile ? "CUSTOM CAN PROFILE" : "SYSTEM");
     if (category != SettingsCategory::Home) {
-        settings_back_ = makeButton(
-            settings_, "< BACK", 20, 18, 120, 38,
-            category == SettingsCategory::RaceChrono
-                ? raceChronoBackEvent : settingsBackEvent);
+        // CUSTOM PROFILE returns to DATA & CAN; an unsaved draft is dropped.
+        settings_back_ = category == SettingsCategory::CustomProfile
+            ? makeButton(settings_, "< BACK", 20, 18, 120, 38, settingsCategoryEvent,
+                         reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::DataCan)))
+            : makeButton(settings_, "< BACK", 20, 18, 120, 38,
+                         category == SettingsCategory::RaceChrono
+                             ? raceChronoBackEvent : settingsBackEvent);
     }
     if (category == SettingsCategory::Home) createSettingsHome(panel);
     if (category == SettingsCategory::Display) createDisplaySettings(panel);
@@ -247,6 +252,7 @@ void Ui::showSettings(SettingsCategory category) {
     if (category == SettingsCategory::System) createSystemSettings(panel);
     if (category == SettingsCategory::Odometer) createOdometerSettings(panel);
     if (category == SettingsCategory::Logging) createLoggingSettings(panel);
+    if (category == SettingsCategory::CustomProfile) createCustomProfileSettings(panel);
     createNavigation(settings_, Page::Settings);
     lv_scr_load(settings_);
     if (previous && previous != settings_) lv_obj_del_async(previous);
@@ -407,8 +413,10 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
               100, 140, &lv_font_montserrat_12, UiTheme::muted());
     settings_status_ = makeLabel(panel, "", 24, 184,
                                  &lv_font_montserrat_14, UiTheme::muted());
+    makeButton(panel, "CUSTOM PROFILE", 388, 246, 350, 56, settingsCategoryEvent,
+               reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CustomProfile)));
     lv_obj_t* racechrono = makeButton(
-        panel, "RACECHRONO", 24, 246, 714, 56, settingsCategoryEvent,
+        panel, "RACECHRONO", 24, 246, 350, 56, settingsCategoryEvent,
         reinterpret_cast<void*>(static_cast<intptr_t>(
             SettingsCategory::RaceChrono)));
     lv_obj_set_style_bg_color(racechrono, UiTheme::panel(), 0);

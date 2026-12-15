@@ -160,7 +160,9 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
     if (can.is<JsonObjectConst>()) {
         if (can["profile"].is<const char*>()) {
             const char* id = can["profile"].as<const char*>();
-            if (std::strcmp(id, "none") != 0 && CanProfileRegistry::find(id) == nullptr)
+            // "custom" may be defined in the same document (customProfile).
+            if (std::strcmp(id, "none") != 0 && std::strcmp(id, CustomCanProfile::kId) != 0 &&
+                CanProfileRegistry::find(id) == nullptr)
                 return fail(error, capacity, "Unknown CAN profile");
             config.can.profile_id.fill('\0');
             std::strncpy(config.can.profile_id.data(), id, config.can.profile_id.size() - 1U);
@@ -266,4 +268,75 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
         entry["name"] = item->name;
         entry["bitrate"] = item->default_bitrate;
     }
+}
+
+void writeCustomProfileJson(const CustomCanProfile& profile, JsonObject out) {
+    out["name"] = profile.name.data();
+    out["bitrate"] = profile.bitrate;
+    JsonArray signals = out["signals"].to<JsonArray>();
+    for (std::size_t i = 0U; i < profile.signal_count; ++i) {
+        const CustomSignal& s = profile.signals[i];
+        const CustomFrame& f = profile.frames[s.frame];
+        JsonObject item = signals.add<JsonObject>();
+        item["id"] = f.id;
+        item["ext"] = f.extended;
+        item["dlc"] = f.dlc;
+        item["p"] = s.parameter;
+        item["byte"] = s.byte_offset;
+        item["type"] = static_cast<unsigned>(s.raw_type);
+        item["big"] = s.byte_order == ByteOrder::Big;
+        item["flag"] = s.kind == CustomSignalKind::Flag;
+        item["bit"] = s.bit;
+        item["inv"] = s.inverted;
+        item["timeout"] = s.timeout_ms;
+        item["scale"] = s.scale;
+        item["offset"] = s.offset;
+        item["min"] = s.minimum;
+        item["max"] = s.maximum;
+    }
+}
+
+bool readCustomProfileJson(JsonVariantConst source, CustomCanProfile& profile, char* error,
+                           std::size_t capacity) {
+    if (!source.is<JsonObjectConst>()) return fail(error, capacity, "Expected a profile object");
+    CustomCanProfile result{};
+    if (source["name"].is<const char*>())
+        std::snprintf(result.name.data(), result.name.size(), "%s", source["name"].as<const char*>());
+    readNumber(source["bitrate"], result.bitrate);
+    for (JsonVariantConst item : source["signals"].as<JsonArrayConst>()) {
+        if (result.signal_count >= CustomCanProfile::kMaxSignals)
+            return fail(error, capacity, "More than 48 signals");
+        uint32_t id = 0U;
+        bool extended = false;
+        unsigned dlc = 8U;
+        readNumber(item["id"], id);
+        readBool(item["ext"], extended);
+        readNumber(item["dlc"], dlc);
+        const int frame = customFrameIndex(result, id, extended, static_cast<uint8_t>(dlc));
+        if (frame < 0) return fail(error, capacity, "More than 16 frames");
+        CustomSignal s{};
+        s.frame = static_cast<uint8_t>(frame);
+        readNumber(item["p"], s.parameter);
+        readNumber(item["byte"], s.byte_offset);
+        unsigned type = 0U;
+        readNumber(item["type"], type);
+        if (type > static_cast<unsigned>(RawType::Signed32)) return fail(error, capacity, "Unknown value type");
+        s.raw_type = static_cast<RawType>(type);
+        bool big = false, flag = false;
+        readBool(item["big"], big);
+        readBool(item["flag"], flag);
+        s.byte_order = big ? ByteOrder::Big : ByteOrder::Little;
+        s.kind = flag ? CustomSignalKind::Flag : CustomSignalKind::Value;
+        readNumber(item["bit"], s.bit);
+        readBool(item["inv"], s.inverted);
+        readNumber(item["timeout"], s.timeout_ms);
+        readNumber(item["scale"], s.scale);
+        readNumber(item["offset"], s.offset);
+        readNumber(item["min"], s.minimum);
+        readNumber(item["max"], s.maximum);
+        result.signals[result.signal_count++] = s;
+    }
+    if (!validateCustomProfile(result, error, capacity)) return false;
+    profile = result;
+    return true;
 }

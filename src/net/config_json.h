@@ -4,6 +4,7 @@
 
 #include <ArduinoJson.h>
 
+#include "ecu/custom_profile.h"
 #include "logging/log_settings.h"
 #include "settings/app_config.h"
 
@@ -29,3 +30,9 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
                     char* error, std::size_t error_capacity);
 // Parameters (with support for the configured source), layouts, profiles.
 void writeCatalogJson(const AppConfig& config, JsonDocument& document);
+
+// CUSTOM CAN profile. Each signal carries its frame (id, ext, dlc), so the
+// page edits one flat table. Written under "customProfile" in backups.
+void writeCustomProfileJson(const CustomCanProfile& profile, JsonObject out);
+bool readCustomProfileJson(JsonVariantConst source, CustomCanProfile& profile,
+                           char* error, std::size_t error_capacity);

@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "ecu/can_profile_registry.h"
 #include "logging/large_alloc.h"
 #include "net/config_json.h"
 #include "net/portal_page.h"
@@ -170,7 +171,10 @@ bool ConfigPortal::start() {
     if (change_done_ == nullptr) change_done_ = xSemaphoreCreateBinary();
     if (snapshot_ == nullptr) snapshot_ = createLarge<AppConfig>();
     if (pending_ == nullptr) pending_ = createLarge<AppConfig>();
-    if (mutex_ == nullptr || change_done_ == nullptr || snapshot_ == nullptr || pending_ == nullptr)
+    if (snapshot_custom_ == nullptr) snapshot_custom_ = createLarge<CustomCanProfile>();
+    if (pending_custom_ == nullptr) pending_custom_ = createLarge<CustomCanProfile>();
+    if (mutex_ == nullptr || change_done_ == nullptr || snapshot_ == nullptr || pending_ == nullptr ||
+        snapshot_custom_ == nullptr || pending_custom_ == nullptr)
         return false;
 
     WiFi.mode(WIFI_AP);
@@ -207,6 +211,7 @@ bool ConfigPortal::start() {
         {"/api/logs", HTTP_GET, handleLogList, this},
         {"/logs/*", HTTP_GET, handleLogFile, this},
         {"/api/logs/*", HTTP_DELETE, handleLogDelete, this},
+        {"/api/profile/copy/*", HTTP_GET, handleProfileCopy, this},
     };
     for (const httpd_uri_t& route : routes) httpd_register_uri_handler(server_, &route);
     Serial.printf("[WIFI] CONFIG %s at http://%s\n", info_.ssid.data(), info_.address.data());
@@ -224,20 +229,84 @@ unsigned ConfigPortal::clients() const {
     return server_ != nullptr ? WiFi.softAPgetStationNum() : 0U;
 }
 
-void ConfigPortal::setSnapshot(const AppConfig& config, const LogSettings& logging) {
+void ConfigPortal::setSnapshot(const AppConfig& config, const LogSettings& logging,
+                               const CustomCanProfile* custom) {
     if (mutex_ == nullptr || snapshot_ == nullptr) return;
     Lock lock(mutex_);
     *snapshot_ = config;
     snapshot_logging_ = logging;
+    snapshot_has_custom_ = custom != nullptr;
+    if (custom != nullptr) *snapshot_custom_ = *custom;
 }
 
-const AppConfig* ConfigPortal::takeChange(LogSettings& logging) {
+const AppConfig* ConfigPortal::takeChange(LogSettings& logging, const CustomCanProfile*& custom) {
+    custom = nullptr;
     if (mutex_ == nullptr) return nullptr;
     Lock lock(mutex_);
     if (!change_ready_ || change_taken_) return nullptr;
     change_taken_ = true;
     logging = pending_logging_;
+    if (pending_has_custom_) custom = pending_custom_;
     return pending_;
+}
+
+// Configuration (and the CUSTOM profile when defined) as served and backed up.
+void ConfigPortal::writeSnapshot(JsonDocument& document) {
+    Lock lock(mutex_);
+    writeConfigJson(*snapshot_, snapshot_logging_, document);
+    if (snapshot_has_custom_)
+        writeCustomProfileJson(*snapshot_custom_, document["customProfile"].to<JsonObject>());
+}
+
+// Applies a configuration document (POST /api/config or a backup).
+esp_err_t ConfigPortal::applyDocument(httpd_req_t* request, JsonDocument& document) {
+    AppConfig* candidate = createLarge<AppConfig>();
+    CustomCanProfile* custom = createLarge<CustomCanProfile>();
+    if (candidate == nullptr || custom == nullptr) {
+        destroyLarge(candidate);
+        destroyLarge(custom);
+        return sendError(request, "500 Internal Server Error", "No memory");
+    }
+    LogSettings logging{};
+    bool has_custom = false;
+    {
+        Lock lock(mutex_);
+        *candidate = *snapshot_;
+        logging = snapshot_logging_;
+        has_custom = snapshot_has_custom_;
+        *custom = *snapshot_custom_;
+    }
+    char error[96] = "Invalid settings";
+    bool valid = readConfigJson(document.as<JsonVariantConst>(), *candidate, logging, error, sizeof(error));
+    const bool sends_custom = document["customProfile"].is<JsonObjectConst>();
+    if (valid && sends_custom)
+        valid = readCustomProfileJson(document["customProfile"], *custom, error, sizeof(error));
+    if (valid && std::strcmp(candidate->can.profile_id.data(), CustomCanProfile::kId) == 0 &&
+        !has_custom && !sends_custom) {
+        std::snprintf(error, sizeof(error), "Define the CUSTOM profile first");
+        valid = false;
+    }
+    valid = valid && candidate->validate().valid;
+    const bool saved = valid && submit(*candidate, logging, sends_custom ? custom : nullptr);
+    destroyLarge(candidate);
+    destroyLarge(custom);
+    if (!valid) return sendError(request, "400 Bad Request", error);
+    if (!saved) return sendError(request, "500 Internal Server Error", "The dash could not save the settings");
+    return httpd_resp_sendstr(request, "{\"saved\":true}");
+}
+
+esp_err_t ConfigPortal::handleProfileCopy(httpd_req_t* request) {
+    const char* id = nameFromUri(request->uri, "/api/profile/copy/");
+    const CanProfile* source = id != nullptr ? CanProfileRegistry::find(id) : nullptr;
+    if (source == nullptr) return sendError(request, "404 Not Found", "Unknown profile");
+    CustomCanProfile* copy = createLarge<CustomCanProfile>();
+    if (copy == nullptr) return sendError(request, "500 Internal Server Error", "No memory");
+    const std::size_t skipped = copyProfileToCustom(*source, *copy);
+    JsonDocument document(LargeAllocator::instance());
+    writeCustomProfileJson(*copy, document.to<JsonObject>());
+    document["skipped"] = skipped;
+    destroyLarge(copy);
+    return sendJson(request, document);
 }
 
 void ConfigPortal::completeChange(bool saved) {
@@ -251,12 +320,15 @@ void ConfigPortal::completeChange(bool saved) {
 }
 
 // Hands the candidate to the main loop and waits for the save result.
-bool ConfigPortal::submit(const AppConfig& candidate, const LogSettings& logging) {
+bool ConfigPortal::submit(const AppConfig& candidate, const LogSettings& logging,
+                          const CustomCanProfile* custom) {
     {
         Lock lock(mutex_);
         if (change_ready_) return false;
         *pending_ = candidate;
         pending_logging_ = logging;
+        pending_has_custom_ = custom != nullptr;
+        if (custom != nullptr) *pending_custom_ = *custom;
         change_ready_ = true;
         change_taken_ = false;
         xSemaphoreTake(change_done_, 0);
@@ -306,10 +378,7 @@ esp_err_t ConfigPortal::handleCatalog(httpd_req_t* request) {
 esp_err_t ConfigPortal::handleConfigGet(httpd_req_t* request) {
     ConfigPortal* portal = self(request);
     JsonDocument document(LargeAllocator::instance());
-    {
-        Lock lock(portal->mutex_);
-        writeConfigJson(*portal->snapshot_, portal->snapshot_logging_, document);
-    }
+    portal->writeSnapshot(document);
     char query[32] = {};
     const bool download = httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
                           std::strstr(query, "download") != nullptr;
@@ -325,23 +394,7 @@ esp_err_t ConfigPortal::handleConfigPost(httpd_req_t* request) {
     const DeserializationError parsed = deserializeJson(document, body, length);
     releaseLarge(body);
     if (parsed) return sendError(request, "400 Bad Request", "Invalid JSON");
-    AppConfig* candidate = createLarge<AppConfig>();
-    if (candidate == nullptr) return sendError(request, "500 Internal Server Error", "No memory");
-    LogSettings logging{};
-    {
-        Lock lock(portal->mutex_);
-        *candidate = *portal->snapshot_;
-        logging = portal->snapshot_logging_;
-    }
-    char error[96] = "Invalid settings";
-    const bool read = readConfigJson(document.as<JsonVariantConst>(), *candidate, logging, error,
-                                     sizeof(error));
-    const bool valid = read && candidate->validate().valid;
-    const bool saved = valid && portal->submit(*candidate, logging);
-    destroyLarge(candidate);
-    if (!valid) return sendError(request, "400 Bad Request", error);
-    if (!saved) return sendError(request, "500 Internal Server Error", "The dash could not save the settings");
-    return httpd_resp_sendstr(request, "{\"saved\":true}");
+    return portal->applyDocument(request, document);
 }
 
 esp_err_t ConfigPortal::handleBackupList(httpd_req_t* request) {
@@ -367,10 +420,7 @@ esp_err_t ConfigPortal::handleBackupSave(httpd_req_t* request) {
     char path[64];
     std::snprintf(path, sizeof(path), "%s/%s", kBackupDirectory, name);
     JsonDocument document(LargeAllocator::instance());
-    {
-        Lock lock(portal->mutex_);
-        writeConfigJson(*portal->snapshot_, portal->snapshot_logging_, document);
-    }
+    portal->writeSnapshot(document);
     FILE* file = std::fopen(path, "w");
     if (file == nullptr) return sendError(request, "500 Internal Server Error", "Cannot write the card");
     const std::size_t size = measureJson(document);
@@ -414,22 +464,7 @@ esp_err_t ConfigPortal::handleBackupRestore(httpd_req_t* request) {
     const DeserializationError parsed = deserializeJson(document, text, static_cast<std::size_t>(size));
     releaseLarge(text);
     if (parsed) return sendError(request, "400 Bad Request", "The backup is not valid JSON");
-    AppConfig* candidate = createLarge<AppConfig>();
-    if (candidate == nullptr) return sendError(request, "500 Internal Server Error", "No memory");
-    LogSettings logging{};
-    {
-        Lock lock(portal->mutex_);
-        *candidate = *portal->snapshot_;
-        logging = portal->snapshot_logging_;
-    }
-    char error[96] = "Invalid settings";
-    const bool valid = readConfigJson(document.as<JsonVariantConst>(), *candidate, logging, error,
-                                      sizeof(error)) && candidate->validate().valid;
-    const bool saved = valid && portal->submit(*candidate, logging);
-    destroyLarge(candidate);
-    if (!valid) return sendError(request, "400 Bad Request", error);
-    if (!saved) return sendError(request, "500 Internal Server Error", "The dash could not save the settings");
-    return httpd_resp_sendstr(request, "{\"saved\":true}");
+    return portal->applyDocument(request, document);
 }
 
 esp_err_t ConfigPortal::handleLogList(httpd_req_t* request) {

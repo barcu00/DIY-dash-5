@@ -37,9 +37,19 @@ void Ui::numericOpenEvent(lv_event_t* e) {
     if(instance_)instance_->openNumericEntry(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
 }
 void Ui::openNumericEntry(size_t index) {
-    if(index>=numeric_binding_count_ || auxiliary_screen_ || editor_commit_pending_)return;
-    active_numeric_=numeric_bindings_[index];const auto& b=active_numeric_;
-    const float value=b.slider ? lv_slider_get_value(b.widget):lv_spinbox_get_value(b.widget)/(b.decimals ? 10.f:1.f);
+    if(index>=numeric_binding_count_)return;
+    openNumericEntryFor(numeric_bindings_[index]);
+}
+void Ui::openValueEntry(intptr_t action,const char* title,float value,float minimum,float maximum,
+    uint8_t decimals,const char* unit) {
+    NumericBinding binding{};binding.title=title;binding.minimum=minimum;binding.maximum=maximum;
+    binding.decimals=decimals;binding.unit=unit;binding.action=action;binding.value=value;
+    openNumericEntryFor(binding);
+}
+void Ui::openNumericEntryFor(const NumericBinding& binding) {
+    if(auxiliary_screen_ || editor_commit_pending_)return;
+    active_numeric_=binding;const auto& b=active_numeric_;
+    const float value=b.action ? b.value:b.slider ? lv_slider_get_value(b.widget):lv_spinbox_get_value(b.widget)/(b.decimals ? 10.f:1.f);
     numeric_.open(value,b.minimum,b.maximum,b.decimals);
     auxiliary_return_=lv_scr_act();auxiliary_screen_=lv_obj_create(nullptr);styleScreen(auxiliary_screen_);
     label(auxiliary_screen_,b.title,20,14,&lv_font_montserrat_24);
@@ -72,6 +82,7 @@ void Ui::numericKeyEvent(lv_event_t* e) {
         if(!s->numeric_.valid())return;
         const auto binding=s->active_numeric_;const float value=s->numeric_.value();
         s->closeAuxiliary();
+        if(binding.action) {s->applyValueEntry(binding.action,value);return;}
         if(binding.slider) {lv_slider_set_value(binding.widget,std::lround(value),LV_ANIM_OFF);lv_event_send(binding.widget,LV_EVENT_VALUE_CHANGED,nullptr);}
         else lv_spinbox_set_value(binding.widget,std::lround(value*(binding.decimals ? 10:1)));
         if(binding.widget==s->odometer_field_ && s->odometer_field_) {s->applyOdometerField();return;}

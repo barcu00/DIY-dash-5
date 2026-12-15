@@ -37,7 +37,7 @@ td input:not([type=checkbox]),td select{width:100%;min-width:64px;padding:4px 5p
 <div id="save"><span id="msg" class="muted">Loading...</span><button onclick="save()">SAVE TO DASH</button></div>
 <script>
 const UNITS=['','rpm','bar','','%','°C','V','km/h','','°','ms','g/s','s','m','Hz','g','°','km'];
-const TABS=['Status & logs','Data & CAN','Display & units','RPM & shift','Layouts & tiles','Logging','Backup'];
+const TABS=['Status & logs','Data & CAN','Custom CAN','Display & units','RPM & shift','Layouts & tiles','Logging','Backup'];
 let C=null,K=null,tab=0,edit={page:'dash',layout:0};
 const $=(s)=>document.querySelector(s);
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='on')e.addEventListener(v[0],v[1]);else if(x in e)e[x]=v;else e.setAttribute(x,v)}for(const c of k)e.append(c);return e}
@@ -52,7 +52,7 @@ function mb(b){return (b/1048576).toFixed(1)+' MB'}
 function render(){
  $('#tabs').replaceChildren(...TABS.map((t,i)=>el('button',{className:i===tab?'on':'',on:['click',()=>{tab=i;render()}]},t)));
  const v=$('#views');v.replaceChildren();
- [viewStatus,viewCan,viewDisplay,viewShift,viewTiles,viewLogging,viewBackup][tab](v);
+ [viewStatus,viewCan,viewCustom,viewDisplay,viewShift,viewTiles,viewLogging,viewBackup][tab](v);
 }
 function viewStatus(v){
  const s=el('section',{},el('h2',{},'Status'));const st=el('div',{className:'muted'},'...');s.append(st);
@@ -68,6 +68,7 @@ function viewStatus(v){
 }
 function viewCan(v){
  const c=C.can;const profiles=[['none','none'],...K.profiles.map(p=>[p.id,p.name+' ('+p.bitrate/1000+' kbit/s)'])];
+ if(C.customProfile&&!K.profiles.some(p=>p.id==='custom'))profiles.push(['custom','CUSTOM (save to activate)']);
  v.append(el('section',{},el('h2',{},'Data source'),el('div',{className:'grid'},
   field('Source',sel(C,'source',[['demo','DEMO'],['can','CAN']])),
   field('Profile',sel(c,'profile',profiles)),
@@ -75,6 +76,35 @@ function viewCan(v){
   field('Timeout ms',num(c,'timeout',100)),
   field('CAN ACK (ECU alone on the bus)',chk(c,'ack')),
   field('RaceChrono BLE',chk(C,'racechrono')))));
+}
+function hex(obj,key){return el('input',{value:Number(obj[key]).toString(16).toUpperCase(),size:8,on:['input',e=>{const n=parseInt(e.target.value,16);if(!isNaN(n))obj[key]=n}]})}
+function newSignal(){return {id:0x100,ext:false,dlc:8,p:0,byte:0,type:0,big:false,flag:false,bit:0,inv:false,timeout:500,scale:1,offset:0,min:-100000,max:100000}}
+function viewCustom(v){
+ const top=el('section',{},el('h2',{},'Custom CAN profile'),
+  el('p',{className:'muted'},'Up to 16 frames and 48 signals, 11- or 29-bit IDs (hex). Value = raw x scale + offset. Flags read one bit. Select CUSTOM in Data & CAN to use it.'));
+ const from=el('select');for(const p of K.profiles.filter(p=>p.id!=='custom'))from.append(el('option',{value:p.id},p.name));
+ top.append(el('div',{className:'row'},el('span',{className:'muted'},'Copy from'),from,el('button',{on:['click',async()=>{
+  if(C.customProfile&&!confirm('Replace the current CUSTOM profile?'))return;
+  const r=await fetch('/api/profile/copy/'+from.value);const x=await r.json();if(!r.ok)return msg(x.error||'Copy failed','err');
+  const skipped=x.skipped;delete x.skipped;C.customProfile=x;msg(skipped?('Copied, '+skipped+' signals not supported were skipped'):'Copied. Press SAVE TO DASH.','ok');render()}]},'Copy'),
+  C.customProfile?el('button',{className:'del',on:['click',()=>{if(confirm('Clear all signals?')){C.customProfile.signals=[];render()}}]},'Clear'):
+   el('button',{on:['click',()=>{C.customProfile={name:'CUSTOM',bitrate:500000,signals:[newSignal()]};render()}]},'Create empty')));
+ v.append(top);
+ const P=C.customProfile;if(!P)return;
+ v.append(el('section',{},el('div',{className:'grid'},
+  field('Name',el('input',{value:P.name,maxLength:23,on:['input',e=>P.name=e.target.value]})),
+  field('Bitrate',sel(P,'bitrate',[[125000,'125 kbit/s'],[250000,'250 kbit/s'],[500000,'500 kbit/s'],[1000000,'1000 kbit/s']])))));
+ const types=[[0,'U8'],[1,'S8'],[2,'U16'],[3,'S16'],[4,'U32'],[5,'S32']];
+ const t=el('table',{},el('tr',{},...['#','CAN ID','29-bit','DLC','Byte','Type','Big end.','Parameter','Flag','Bit','Inv.','Scale','Offset','Min','Max','Timeout ms',''].map(h=>el('th',{},h))));
+ P.signals.forEach((s,i)=>t.append(el('tr',{},el('td',{className:'n'},String(i+1)),el('td',{},hex(s,'id')),el('td',{},chk(s,'ext')),
+  el('td',{},sel(s,'dlc',[1,2,3,4,5,6,7,8].map(n=>[n,String(n)]))),el('td',{},sel(s,'byte',[0,1,2,3,4,5,6,7].map(n=>[n,String(n)]))),
+  el('td',{},sel(s,'type',types)),el('td',{},chk(s,'big')),el('td',{},sel(s,'p',K.parameters.map(x=>[x.id,x.short]))),
+  el('td',{},chk(s,'flag')),el('td',{},num(s,'bit')),el('td',{},chk(s,'inv')),el('td',{},num(s,'scale','any')),el('td',{},num(s,'offset','any')),
+  el('td',{},num(s,'min','any')),el('td',{},num(s,'max','any')),el('td',{},num(s,'timeout',50)),
+  el('td',{},el('button',{className:'del',on:['click',()=>{P.signals.splice(i,1);render()}]},'x')))));
+ v.append(el('section',{},el('h2',{},'Signals ('+P.signals.length+' / 48)'),el('div',{className:'wrap'},t),
+  el('div',{className:'row'},el('button',{on:['click',()=>{if(P.signals.length>=48)return msg('48 signals maximum','err');
+   const last=P.signals[P.signals.length-1];const s=newSignal();if(last){s.id=last.id;s.ext=last.ext;s.dlc=last.dlc}P.signals.push(s);render()}]},'Add signal'))));
 }
 function viewDisplay(v){
  const u=C.units;

@@ -5,6 +5,7 @@
 #include "ecu/can_profile_registry.h"
 #include "logging/large_alloc.h"
 #include "odometer/distance_source.h"
+#include "settings/nvs_custom_profile_store.h"
 #include "settings/nvs_log_settings_store.h"
 #include "storage/sd_log_sink.h"
 #if defined(DIY_DASH_WIFI)
@@ -21,6 +22,7 @@ bool App::begin() {
         Serial.println("[DIY Dash] WARNING: RaceChrono BLE initialization failed");
 
     const uint32_t now = millis();
+    loadCustomProfile();
     applyRuntimeConfig(now);
     racechrono_runtime_.service(now);
 
@@ -33,6 +35,7 @@ bool App::begin() {
     beginLogging();
     ui_.setOdometer(&odometer_);
     ui_.setLogger(logger_);
+    ui_.setCustomProfile(custom_profile_);
     ui_.begin(config_, board_);
     telemetry_.update(now);
     const UiRuntimeStatus status = runtimeStatus(now);
@@ -59,6 +62,13 @@ void App::loop() {
 
     const uint32_t now = millis();
     serviceConfigCommit(now);
+    if (const CustomCanProfile* edited = ui_.takeCustomProfileSave()) {
+        const bool saved = applyCustomProfile(*edited, now);
+        if (board_.lock()) {
+            ui_.completeCustomProfileSave(saved);
+            board_.unlock();
+        }
+    }
 #if defined(DIY_DASH_WIFI)
     serviceConfigMode(now);
 #endif
@@ -160,6 +170,31 @@ void App::beginOdometer(uint32_t now_ms) {
                   odometer_.odometerKm());
 }
 
+void App::loadCustomProfile() {
+    custom_profile_ = createLarge<CustomCanProfile>();
+    if (custom_profile_ == nullptr) return;
+    if (!NvsCustomProfileStore{}.load(*custom_profile_)) return;  // none yet
+    custom_runtime_ = createLarge<CustomProfileRuntime>();
+    if (custom_runtime_ != nullptr && custom_runtime_->build(*custom_profile_))
+        CanProfileRegistry::setCustom(&custom_runtime_->profile());
+}
+
+// Saves a new CUSTOM definition and switches the decoder to it at once.
+bool App::applyCustomProfile(const CustomCanProfile& profile, uint32_t now_ms) {
+    if (custom_profile_ == nullptr || !validateCustomProfile(profile, nullptr, 0U)) return false;
+    CustomProfileRuntime* next = createLarge<CustomProfileRuntime>();
+    if (next == nullptr || !next->build(profile) || !NvsCustomProfileStore{}.save(profile)) {
+        destroyLarge(next);
+        return false;
+    }
+    *custom_profile_ = profile;
+    CanProfileRegistry::setCustom(&next->profile());
+    applyRuntimeConfig(now_ms, true);  // the decoder now points at `next`
+    destroyLarge(custom_runtime_);
+    custom_runtime_ = next;
+    return true;
+}
+
 void App::beginLogging() {
     if (!board_.enableSdCard())
         Serial.println("[LOG] WARNING: TF card select (EXIO4) failed");
@@ -193,9 +228,13 @@ bool App::configActive() const { return portal_ != nullptr && portal_->active();
 void App::applyWebChange(uint32_t now_ms) {
     if (!configActive()) return;
     LogSettings logging{};
-    const AppConfig* candidate = portal_->takeChange(logging);
+    const CustomCanProfile* custom = nullptr;
+    const AppConfig* candidate = portal_->takeChange(logging, custom);
     if (candidate == nullptr) return;
-    const bool saved = config_repository_.saveCandidate(*candidate, config_);
+    // A CUSTOM profile goes first so that a configuration selecting it
+    // finds it in the registry.
+    bool saved = custom == nullptr || applyCustomProfile(*custom, now_ms);
+    saved = saved && config_repository_.saveCandidate(*candidate, config_);
     if (saved) {
         applyRuntimeConfig(now_ms, true);
         racechrono_runtime_.setEnabled(false, now_ms);  // BLE stays off in CONFIG
@@ -205,8 +244,10 @@ void App::applyWebChange(uint32_t now_ms) {
         }
         web_config_changed_ = true;
     }
+    racechrono_runtime_.setEnabled(false, now_ms);  // BLE stays off in CONFIG
     portal_->completeChange(saved);
-    portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{});
+    portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{},
+                                 custom_runtime_ != nullptr ? custom_profile_ : nullptr);
     Serial.printf("[WIFI] web settings %s\n", saved ? "saved" : "NOT saved");
 }
 
@@ -222,7 +263,8 @@ void App::serviceConfigMode(uint32_t now_ms) {
         if (portal_ == nullptr) portal_ = createLarge<ConfigPortal>();
         const bool started = portal_ != nullptr && portal_->start();
         if (started) {
-            portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{});
+            portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{},
+                                 custom_runtime_ != nullptr ? custom_profile_ : nullptr);
             web_config_changed_ = false;
         }
         Serial.printf("[WIFI] CONFIG %s, internal RAM free=%u\n", started ? "started" : "FAILED",
