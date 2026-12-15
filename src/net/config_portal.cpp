@@ -15,14 +15,25 @@
 #include <cstring>
 
 #include "logging/large_alloc.h"
+#include "net/config_json.h"
 #include "net/portal_page.h"
 #include "settings/nvs_config_backend.h"
 
 namespace {
 constexpr const char* kLogDirectory = "/sdcard/logs";
+constexpr const char* kBackupDirectory = "/sdcard/backup";
 constexpr std::size_t kChunk = 4096U;
+constexpr std::size_t kMaxBody = 160U * 1024U;
 
-// Only plain file names inside /logs: no paths, no "..".
+class Lock {
+public:
+    explicit Lock(SemaphoreHandle_t mutex) : mutex_(mutex) { xSemaphoreTake(mutex_, portMAX_DELAY); }
+    ~Lock() { xSemaphoreGive(mutex_); }
+private:
+    SemaphoreHandle_t mutex_;
+};
+
+// Only plain file names: no paths, no "..".
 bool safeName(const char* name) {
     if (name == nullptr || name[0] == '\0' || std::strlen(name) > 32U) return false;
     for (const char* c = name; *c; ++c)
@@ -35,7 +46,101 @@ const char* nameFromUri(const char* uri, const char* prefix) {
     const std::size_t length = std::strlen(prefix);
     return std::strncmp(uri, prefix, length) == 0 ? uri + length : nullptr;
 }
+
+esp_err_t sendJson(httpd_req_t* request, JsonDocument& document, const char* attachment = nullptr) {
+    const std::size_t size = measureJson(document);
+    char* text = static_cast<char*>(allocateLarge(size + 1U));
+    if (text == nullptr) return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "No memory");
+    serializeJson(document, text, size + 1U);
+    httpd_resp_set_type(request, "application/json");
+    char disposition[80];
+    if (attachment != nullptr) {
+        std::snprintf(disposition, sizeof(disposition), "attachment; filename=\"%s\"", attachment);
+        httpd_resp_set_hdr(request, "Content-Disposition", disposition);
+    }
+    const esp_err_t result = httpd_resp_send(request, text, static_cast<ssize_t>(size));
+    releaseLarge(text);
+    return result;
+}
+
+esp_err_t sendError(httpd_req_t* request, const char* status, const char* message) {
+    httpd_resp_set_status(request, status);
+    httpd_resp_set_type(request, "application/json");
+    char json[160];
+    std::snprintf(json, sizeof(json), "{\"error\":\"%s\"}", message);
+    return httpd_resp_sendstr(request, json);
+}
+
+esp_err_t sendFile(httpd_req_t* request, const char* path, const char* name, const char* type) {
+    FILE* file = std::fopen(path, "rb");
+    if (file == nullptr) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such file");
+    char* buffer = static_cast<char*>(allocateLarge(kChunk));
+    if (buffer == nullptr) {
+        std::fclose(file);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "No memory");
+    }
+    char disposition[80];
+    std::snprintf(disposition, sizeof(disposition), "attachment; filename=\"%s\"", name);
+    httpd_resp_set_type(request, type);
+    httpd_resp_set_hdr(request, "Content-Disposition", disposition);
+    esp_err_t result = ESP_OK;
+    std::size_t read = 0U;
+    while ((read = std::fread(buffer, 1U, kChunk, file)) > 0U) {
+        result = httpd_resp_send_chunk(request, buffer, static_cast<ssize_t>(read));
+        if (result != ESP_OK) break;
+    }
+    std::fclose(file);
+    releaseLarge(buffer);
+    return result == ESP_OK ? httpd_resp_send_chunk(request, nullptr, 0) : result;
+}
+
+esp_err_t listDirectory(httpd_req_t* request, const char* directory_path) {
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_sendstr_chunk(request, "[");
+    DIR* directory = opendir(directory_path);
+    bool first = true;
+    if (directory != nullptr) {
+        while (dirent* entry = readdir(directory)) {
+            if (!safeName(entry->d_name)) continue;
+            char path[64];
+            std::snprintf(path, sizeof(path), "%s/%s", directory_path, entry->d_name);
+            struct stat info {};
+            if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) continue;
+            char item[96];
+            std::snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"size\":%ld}",
+                          first ? "" : ",", entry->d_name, static_cast<long>(info.st_size));
+            httpd_resp_sendstr_chunk(request, item);
+            first = false;
+        }
+        closedir(directory);
+    }
+    httpd_resp_sendstr_chunk(request, "]");
+    return httpd_resp_sendstr_chunk(request, nullptr);
+}
+
+// Reads a request body into PSRAM. Caller releases the buffer.
+char* readBody(httpd_req_t* request, std::size_t& length) {
+    length = request->content_len;
+    if (length == 0U || length > kMaxBody) return nullptr;
+    char* body = static_cast<char*>(allocateLarge(length + 1U));
+    if (body == nullptr) return nullptr;
+    std::size_t received = 0U;
+    while (received < length) {
+        const int part = httpd_req_recv(request, body + received, length - received);
+        if (part <= 0) {
+            releaseLarge(body);
+            return nullptr;
+        }
+        received += static_cast<std::size_t>(part);
+    }
+    body[length] = '\0';
+    return body;
+}
 }  // namespace
+
+ConfigPortal* ConfigPortal::self(httpd_req_t* request) {
+    return static_cast<ConfigPortal*>(request->user_ctx);
+}
 
 bool ConfigPortal::loadCredentials() {
     uint8_t mac[6] = {};
@@ -61,6 +166,13 @@ bool ConfigPortal::loadCredentials() {
 
 bool ConfigPortal::start() {
     if (server_ != nullptr) return true;
+    if (mutex_ == nullptr) mutex_ = xSemaphoreCreateMutex();
+    if (change_done_ == nullptr) change_done_ = xSemaphoreCreateBinary();
+    if (snapshot_ == nullptr) snapshot_ = createLarge<AppConfig>();
+    if (pending_ == nullptr) pending_ = createLarge<AppConfig>();
+    if (mutex_ == nullptr || change_done_ == nullptr || snapshot_ == nullptr || pending_ == nullptr)
+        return false;
+
     WiFi.mode(WIFI_AP);
     if (!loadCredentials() ||
         !WiFi.softAP(info_.ssid.data(), info_.password.data(), 6, 0, 2)) {
@@ -73,8 +185,9 @@ bool ConfigPortal::start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.max_open_sockets = 3;
+    config.max_uri_handlers = 16;
     config.lru_purge_enable = true;
-    config.stack_size = 6144;
+    config.stack_size = 8192;
     if (httpd_start(&server_, &config) != ESP_OK) {
         server_ = nullptr;
         WiFi.softAPdisconnect(true);
@@ -84,6 +197,13 @@ bool ConfigPortal::start() {
     const httpd_uri_t routes[] = {
         {"/", HTTP_GET, handleIndex, this},
         {"/api/status", HTTP_GET, handleStatus, this},
+        {"/api/catalog", HTTP_GET, handleCatalog, this},
+        {"/api/config", HTTP_GET, handleConfigGet, this},
+        {"/api/config", HTTP_POST, handleConfigPost, this},
+        {"/api/backups", HTTP_GET, handleBackupList, this},
+        {"/api/backup", HTTP_POST, handleBackupSave, this},
+        {"/api/restore/*", HTTP_POST, handleBackupRestore, this},
+        {"/backups/*", HTTP_GET, handleLogFile, this},
         {"/api/logs", HTTP_GET, handleLogList, this},
         {"/logs/*", HTTP_GET, handleLogFile, this},
         {"/api/logs/*", HTTP_DELETE, handleLogDelete, this},
@@ -104,6 +224,52 @@ unsigned ConfigPortal::clients() const {
     return server_ != nullptr ? WiFi.softAPgetStationNum() : 0U;
 }
 
+void ConfigPortal::setSnapshot(const AppConfig& config, const LogSettings& logging) {
+    if (mutex_ == nullptr || snapshot_ == nullptr) return;
+    Lock lock(mutex_);
+    *snapshot_ = config;
+    snapshot_logging_ = logging;
+}
+
+const AppConfig* ConfigPortal::takeChange(LogSettings& logging) {
+    if (mutex_ == nullptr) return nullptr;
+    Lock lock(mutex_);
+    if (!change_ready_ || change_taken_) return nullptr;
+    change_taken_ = true;
+    logging = pending_logging_;
+    return pending_;
+}
+
+void ConfigPortal::completeChange(bool saved) {
+    {
+        Lock lock(mutex_);
+        change_saved_ = saved;
+        change_ready_ = false;
+        change_taken_ = false;
+    }
+    xSemaphoreGive(change_done_);
+}
+
+// Hands the candidate to the main loop and waits for the save result.
+bool ConfigPortal::submit(const AppConfig& candidate, const LogSettings& logging) {
+    {
+        Lock lock(mutex_);
+        if (change_ready_) return false;
+        *pending_ = candidate;
+        pending_logging_ = logging;
+        change_ready_ = true;
+        change_taken_ = false;
+        xSemaphoreTake(change_done_, 0);
+    }
+    if (xSemaphoreTake(change_done_, pdMS_TO_TICKS(8000)) != pdTRUE) {
+        Lock lock(mutex_);
+        if (!change_taken_) change_ready_ = false;
+        return false;
+    }
+    Lock lock(mutex_);
+    return change_saved_;
+}
+
 esp_err_t ConfigPortal::handleIndex(httpd_req_t* request) {
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     return httpd_resp_send(request, kPortalPage, HTTPD_RESP_USE_STRLEN);
@@ -114,8 +280,7 @@ esp_err_t ConfigPortal::handleStatus(httpd_req_t* request) {
     const bool card = esp_vfs_fat_info("/sdcard", &total, &free) == ESP_OK;
     char json[192];
     std::snprintf(json, sizeof(json),
-                  "{\"board\":\"%s\",\"card\":%s,\"total\":%llu,\"free\":%llu,"
-                  "\"heap\":%u}",
+                  "{\"board\":\"%s\",\"card\":%s,\"total\":%llu,\"free\":%llu,\"heap\":%u}",
 #if defined(BOARD_WAVESHARE_ESP32_S3_TOUCH_LCD_7)
                   "Waveshare 7 inch",
 #else
@@ -128,56 +293,157 @@ esp_err_t ConfigPortal::handleStatus(httpd_req_t* request) {
     return httpd_resp_send(request, json, HTTPD_RESP_USE_STRLEN);
 }
 
-esp_err_t ConfigPortal::handleLogList(httpd_req_t* request) {
-    httpd_resp_set_type(request, "application/json");
-    httpd_resp_sendstr_chunk(request, "[");
-    DIR* directory = opendir(kLogDirectory);
-    bool first = true;
-    if (directory != nullptr) {
+esp_err_t ConfigPortal::handleCatalog(httpd_req_t* request) {
+    ConfigPortal* portal = self(request);
+    JsonDocument document(LargeAllocator::instance());
+    {
+        Lock lock(portal->mutex_);
+        writeCatalogJson(*portal->snapshot_, document);
+    }
+    return sendJson(request, document);
+}
+
+esp_err_t ConfigPortal::handleConfigGet(httpd_req_t* request) {
+    ConfigPortal* portal = self(request);
+    JsonDocument document(LargeAllocator::instance());
+    {
+        Lock lock(portal->mutex_);
+        writeConfigJson(*portal->snapshot_, portal->snapshot_logging_, document);
+    }
+    char query[32] = {};
+    const bool download = httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
+                          std::strstr(query, "download") != nullptr;
+    return sendJson(request, document, download ? "diy-dash-config.json" : nullptr);
+}
+
+esp_err_t ConfigPortal::handleConfigPost(httpd_req_t* request) {
+    ConfigPortal* portal = self(request);
+    std::size_t length = 0U;
+    char* body = readBody(request, length);
+    if (body == nullptr) return sendError(request, "400 Bad Request", "Missing or too large body");
+    JsonDocument document(LargeAllocator::instance());
+    const DeserializationError parsed = deserializeJson(document, body, length);
+    releaseLarge(body);
+    if (parsed) return sendError(request, "400 Bad Request", "Invalid JSON");
+    AppConfig* candidate = createLarge<AppConfig>();
+    if (candidate == nullptr) return sendError(request, "500 Internal Server Error", "No memory");
+    LogSettings logging{};
+    {
+        Lock lock(portal->mutex_);
+        *candidate = *portal->snapshot_;
+        logging = portal->snapshot_logging_;
+    }
+    char error[96] = "Invalid settings";
+    const bool read = readConfigJson(document.as<JsonVariantConst>(), *candidate, logging, error,
+                                     sizeof(error));
+    const bool valid = read && candidate->validate().valid;
+    const bool saved = valid && portal->submit(*candidate, logging);
+    destroyLarge(candidate);
+    if (!valid) return sendError(request, "400 Bad Request", error);
+    if (!saved) return sendError(request, "500 Internal Server Error", "The dash could not save the settings");
+    return httpd_resp_sendstr(request, "{\"saved\":true}");
+}
+
+esp_err_t ConfigPortal::handleBackupList(httpd_req_t* request) {
+    return listDirectory(request, kBackupDirectory);
+}
+
+esp_err_t ConfigPortal::handleBackupSave(httpd_req_t* request) {
+    ConfigPortal* portal = self(request);
+    uint64_t total = 0U, free = 0U;
+    if (esp_vfs_fat_info("/sdcard", &total, &free) != ESP_OK)
+        return sendError(request, "409 Conflict", "No TF card");
+    mkdir(kBackupDirectory, 0775);
+    unsigned highest = 0U;
+    if (DIR* directory = opendir(kBackupDirectory)) {
         while (dirent* entry = readdir(directory)) {
-            if (!safeName(entry->d_name)) continue;
-            char path[64];
-            std::snprintf(path, sizeof(path), "%s/%s", kLogDirectory, entry->d_name);
-            struct stat info {};
-            if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) continue;
-            char item[96];
-            std::snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"size\":%ld}",
-                          first ? "" : ",", entry->d_name, static_cast<long>(info.st_size));
-            httpd_resp_sendstr_chunk(request, item);
-            first = false;
+            unsigned index = 0U;
+            if (std::sscanf(entry->d_name, "CFG%5u.JSN", &index) == 1 && index > highest) highest = index;
         }
         closedir(directory);
     }
-    httpd_resp_sendstr_chunk(request, "]");
-    return httpd_resp_sendstr_chunk(request, nullptr);
+    char name[16];
+    std::snprintf(name, sizeof(name), "CFG%05u.JSN", highest + 1U);
+    char path[64];
+    std::snprintf(path, sizeof(path), "%s/%s", kBackupDirectory, name);
+    JsonDocument document(LargeAllocator::instance());
+    {
+        Lock lock(portal->mutex_);
+        writeConfigJson(*portal->snapshot_, portal->snapshot_logging_, document);
+    }
+    FILE* file = std::fopen(path, "w");
+    if (file == nullptr) return sendError(request, "500 Internal Server Error", "Cannot write the card");
+    const std::size_t size = measureJson(document);
+    char* text = static_cast<char*>(allocateLarge(size + 1U));
+    bool ok = text != nullptr;
+    if (ok) {
+        serializeJson(document, text, size + 1U);
+        ok = std::fwrite(text, 1U, size, file) == size;
+    }
+    releaseLarge(text);
+    ok = std::fclose(file) == 0 && ok;
+    if (!ok) return sendError(request, "500 Internal Server Error", "Cannot write the card");
+    char json[64];
+    std::snprintf(json, sizeof(json), "{\"saved\":\"%s\"}", name);
+    return httpd_resp_sendstr(request, json);
 }
 
+esp_err_t ConfigPortal::handleBackupRestore(httpd_req_t* request) {
+    ConfigPortal* portal = self(request);
+    const char* name = nameFromUri(request->uri, "/api/restore/");
+    if (!safeName(name)) return sendError(request, "400 Bad Request", "Bad name");
+    char path[64];
+    std::snprintf(path, sizeof(path), "%s/%s", kBackupDirectory, name);
+    FILE* file = std::fopen(path, "rb");
+    if (file == nullptr) return sendError(request, "404 Not Found", "No such backup");
+    std::fseek(file, 0, SEEK_END);
+    const long size = std::ftell(file);
+    std::fseek(file, 0, SEEK_SET);
+    char* text = size > 0 && static_cast<std::size_t>(size) <= kMaxBody
+                     ? static_cast<char*>(allocateLarge(static_cast<std::size_t>(size)))
+                     : nullptr;
+    const bool read = text != nullptr &&
+                      std::fread(text, 1U, static_cast<std::size_t>(size), file) ==
+                          static_cast<std::size_t>(size);
+    std::fclose(file);
+    if (!read) {
+        releaseLarge(text);
+        return sendError(request, "500 Internal Server Error", "Cannot read the backup");
+    }
+    JsonDocument document(LargeAllocator::instance());
+    const DeserializationError parsed = deserializeJson(document, text, static_cast<std::size_t>(size));
+    releaseLarge(text);
+    if (parsed) return sendError(request, "400 Bad Request", "The backup is not valid JSON");
+    AppConfig* candidate = createLarge<AppConfig>();
+    if (candidate == nullptr) return sendError(request, "500 Internal Server Error", "No memory");
+    LogSettings logging{};
+    {
+        Lock lock(portal->mutex_);
+        *candidate = *portal->snapshot_;
+        logging = portal->snapshot_logging_;
+    }
+    char error[96] = "Invalid settings";
+    const bool valid = readConfigJson(document.as<JsonVariantConst>(), *candidate, logging, error,
+                                      sizeof(error)) && candidate->validate().valid;
+    const bool saved = valid && portal->submit(*candidate, logging);
+    destroyLarge(candidate);
+    if (!valid) return sendError(request, "400 Bad Request", error);
+    if (!saved) return sendError(request, "500 Internal Server Error", "The dash could not save the settings");
+    return httpd_resp_sendstr(request, "{\"saved\":true}");
+}
+
+esp_err_t ConfigPortal::handleLogList(httpd_req_t* request) {
+    return listDirectory(request, kLogDirectory);
+}
+
+// Serves /logs/NAME (CSV) and /backups/NAME (JSON).
 esp_err_t ConfigPortal::handleLogFile(httpd_req_t* request) {
-    const char* name = nameFromUri(request->uri, "/logs/");
+    const bool backup = nameFromUri(request->uri, "/backups/") != nullptr;
+    const char* name = nameFromUri(request->uri, backup ? "/backups/" : "/logs/");
     if (!safeName(name)) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Bad name");
     char path[64];
-    std::snprintf(path, sizeof(path), "%s/%s", kLogDirectory, name);
-    FILE* file = std::fopen(path, "rb");
-    if (file == nullptr) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such log");
-    char* buffer = static_cast<char*>(allocateLarge(kChunk));
-    if (buffer == nullptr) {
-        std::fclose(file);
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "No memory");
-    }
-    char disposition[80];
-    std::snprintf(disposition, sizeof(disposition), "attachment; filename=\"%s\"", name);
-    httpd_resp_set_type(request, "text/csv");
-    httpd_resp_set_hdr(request, "Content-Disposition", disposition);
-    esp_err_t result = ESP_OK;
-    std::size_t read = 0U;
-    while ((read = std::fread(buffer, 1U, kChunk, file)) > 0U) {
-        result = httpd_resp_send_chunk(request, buffer, static_cast<ssize_t>(read));
-        if (result != ESP_OK) break;
-    }
-    std::fclose(file);
-    releaseLarge(buffer);
-    if (result == ESP_OK) result = httpd_resp_send_chunk(request, nullptr, 0);
-    return result;
+    std::snprintf(path, sizeof(path), "%s/%s", backup ? kBackupDirectory : kLogDirectory, name);
+    return sendFile(request, path, name, backup ? "application/json" : "text/csv");
 }
 
 esp_err_t ConfigPortal::handleLogDelete(httpd_req_t* request) {

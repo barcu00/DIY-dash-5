@@ -723,6 +723,12 @@ const ConfigCommitRequest* Ui::takeConfigCommit() {
     return commit_model_.takeInPlace();
 }
 
+void Ui::configReplaced() {
+    if (config_) settings_draft_ = *config_;
+    update_policy_.markLayoutDirty();
+    if (board_ && config_) board_->setSoftwareBrightness(config_->brightness_percent);
+}
+
 void Ui::completeConfigCommit(uint32_t revision, bool success) {
     if (!commit_model_.complete(revision, success)) return;
     if (editor_commit_pending_) {

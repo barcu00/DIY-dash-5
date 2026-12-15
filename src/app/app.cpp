@@ -188,6 +188,28 @@ void App::serviceLogging(uint32_t now_ms) {
 #if defined(DIY_DASH_WIFI)
 bool App::configActive() const { return portal_ != nullptr && portal_->active(); }
 
+// Settings sent from the web page: saved through the same repository path
+// as the touch screen, applied to the engine, shown on EXIT CONFIG.
+void App::applyWebChange(uint32_t now_ms) {
+    if (!configActive()) return;
+    LogSettings logging{};
+    const AppConfig* candidate = portal_->takeChange(logging);
+    if (candidate == nullptr) return;
+    const bool saved = config_repository_.saveCandidate(*candidate, config_);
+    if (saved) {
+        applyRuntimeConfig(now_ms, true);
+        racechrono_runtime_.setEnabled(false, now_ms);  // BLE stays off in CONFIG
+        if (logger_ != nullptr) {
+            logger_->setSettings(logging);
+            if (logger_->takeSettingsChanged()) NvsLogSettingsStore{}.save(logger_->settings());
+        }
+        web_config_changed_ = true;
+    }
+    portal_->completeChange(saved);
+    portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{});
+    Serial.printf("[WIFI] web settings %s\n", saved ? "saved" : "NOT saved");
+}
+
 // CONFIG mode pauses the dash: RaceChrono BLE and logging stop so that
 // Wi-Fi gets the internal RAM, and everything returns on EXIT CONFIG.
 void App::serviceConfigMode(uint32_t now_ms) {
@@ -199,6 +221,10 @@ void App::serviceConfigMode(uint32_t now_ms) {
         racechrono_runtime_.setEnabled(false, now_ms);
         if (portal_ == nullptr) portal_ = createLarge<ConfigPortal>();
         const bool started = portal_ != nullptr && portal_->start();
+        if (started) {
+            portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{});
+            web_config_changed_ = false;
+        }
         Serial.printf("[WIFI] CONFIG %s, internal RAM free=%u\n", started ? "started" : "FAILED",
                       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
         if (board_.lock()) {
@@ -212,13 +238,16 @@ void App::serviceConfigMode(uint32_t now_ms) {
         if (!started) racechrono_runtime_.setEnabled(config_.racechrono.enabled, now_ms);
         config_refresh_ms_ = now_ms;
     }
+    applyWebChange(now_ms);
     if (ui_.takeConfigModeExit()) {
         if (portal_ != nullptr) portal_->stop();
         racechrono_runtime_.setEnabled(config_.racechrono.enabled, now_ms);
         if (board_.lock()) {
+            if (web_config_changed_) ui_.configReplaced();
             ui_.closeConfigScreen();
             board_.unlock();
         }
+        web_config_changed_ = false;
         Serial.printf("[WIFI] CONFIG closed, internal RAM free=%u\n",
                       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     }

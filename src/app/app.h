@@ -63,6 +63,8 @@ private:
 #if defined(DIY_DASH_WIFI)
     ConfigPortal* portal_ = nullptr;
     uint32_t config_refresh_ms_ = 0U;
+    bool web_config_changed_ = false;
+    void applyWebChange(uint32_t now_ms);
     void serviceConfigMode(uint32_t now_ms);
     bool configActive() const;
 #endif

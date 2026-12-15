@@ -1,0 +1,269 @@
+#include "net/config_json.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#if defined(ESP_PLATFORM)
+#include <esp_heap_caps.h>
+#endif
+
+#include "ecu/can_profile_registry.h"
+#include "ecu/parameter_capabilities.h"
+#include "logging/large_alloc.h"
+#include "telemetry/parameter_registry.h"
+#include "ui/dashboard_layout.h"
+
+void* LargeAllocator::allocate(std::size_t size) { return allocateLarge(size); }
+void LargeAllocator::deallocate(void* pointer) { releaseLarge(pointer); }
+void* LargeAllocator::reallocate(void* pointer, std::size_t new_size) {
+#if defined(ESP_PLATFORM)
+    void* moved = heap_caps_realloc(pointer, new_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (moved != nullptr) return moved;
+#endif
+    return std::realloc(pointer, new_size);
+}
+LargeAllocator* LargeAllocator::instance() {
+    static LargeAllocator allocator;
+    return &allocator;
+}
+
+namespace {
+const char* pageKey(PageId page) { return page == PageId::Dash ? "dash" : "track"; }
+
+void writeTile(const TileConfig& tile, JsonObject out) {
+    out["p"] = static_cast<unsigned>(tile.parameter);
+    out["v"] = tile.visible;
+    out["d"] = tile.decimals;
+    JsonObject warning = out["w"].to<JsonObject>();
+    warning["on"] = tile.warning.enabled;
+    warning["below"] = tile.warning.direction == WarningDirection::Below;
+    warning["th"] = tile.warning.threshold_native;
+    warning["hy"] = tile.warning.hysteresis_native;
+    warning["delay"] = tile.warning.delay_ms;
+    JsonObject bar = out["bar"].to<JsonObject>();
+    bar["on"] = tile.temperature_bar.enabled;
+    bar["min"] = tile.temperature_bar.minimum_native;
+    bar["ready"] = tile.temperature_bar.ready_native;
+    bar["red"] = tile.temperature_bar.red_native;
+    bar["max"] = tile.temperature_bar.maximum_native;
+    out["flag"] = static_cast<unsigned>(tile.flag_active_color);
+}
+
+bool fail(char* error, std::size_t capacity, const char* message) {
+    if (error != nullptr && capacity > 0U) std::snprintf(error, capacity, "%s", message);
+    return false;
+}
+
+template <typename T>
+void readNumber(JsonVariantConst value, T& target) {
+    if (value.is<float>() || value.is<long>()) target = value.as<T>();
+}
+
+void readBool(JsonVariantConst value, bool& target) {
+    if (value.is<bool>()) target = value.as<bool>();
+}
+
+bool readTile(JsonVariantConst in, TileConfig& tile, char* error, std::size_t capacity) {
+    if (!in.is<JsonObjectConst>()) return true;
+    if (in["p"].is<unsigned>()) {
+        const unsigned parameter = in["p"].as<unsigned>();
+        if (parameter >= parameterCount()) return fail(error, capacity, "Unknown parameter in a tile");
+        tile.parameter = static_cast<ParameterId>(parameter);
+    }
+    readBool(in["v"], tile.visible);
+    if (in["d"].is<unsigned>()) tile.decimals = static_cast<uint8_t>(in["d"].as<unsigned>() > 3U ? 3U : in["d"].as<unsigned>());
+    JsonVariantConst warning = in["w"];
+    if (warning.is<JsonObjectConst>()) {
+        readBool(warning["on"], tile.warning.enabled);
+        if (warning["below"].is<bool>())
+            tile.warning.direction = warning["below"].as<bool>() ? WarningDirection::Below : WarningDirection::Above;
+        readNumber(warning["th"], tile.warning.threshold_native);
+        readNumber(warning["hy"], tile.warning.hysteresis_native);
+        readNumber(warning["delay"], tile.warning.delay_ms);
+    }
+    JsonVariantConst bar = in["bar"];
+    if (bar.is<JsonObjectConst>()) {
+        readBool(bar["on"], tile.temperature_bar.enabled);
+        readNumber(bar["min"], tile.temperature_bar.minimum_native);
+        readNumber(bar["ready"], tile.temperature_bar.ready_native);
+        readNumber(bar["red"], tile.temperature_bar.red_native);
+        readNumber(bar["max"], tile.temperature_bar.maximum_native);
+    }
+    if (in["flag"].is<unsigned>() && in["flag"].as<unsigned>() <= 2U)
+        tile.flag_active_color = static_cast<FlagActiveColor>(in["flag"].as<unsigned>());
+    return true;
+}
+}  // namespace
+
+void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDocument& document) {
+    document.clear();
+    document["schema"] = config.schema_version;
+    document["source"] = config.data_source == DataSource::Can ? "can" : "demo";
+    document["brightness"] = config.brightness_percent;
+    document["warningSound"] = config.warning_sound_enabled;
+    document["trendWindow"] = config.trend_window_s;
+    document["rpmScaleMax"] = config.rpm_scale_max;
+    document["racechrono"] = config.racechrono.enabled;
+    JsonObject can = document["can"].to<JsonObject>();
+    can["profile"] = config.can.profile_id.data();
+    can["bitrate"] = config.can.bitrate;
+    can["timeout"] = config.can.timeout_ms;
+    can["ack"] = config.can_ack;
+    JsonObject shift = document["shift"].to<JsonObject>();
+    shift["start"] = config.shift.start_rpm;
+    shift["red"] = config.shift.red_rpm;
+    shift["flash"] = config.shift.flash_rpm;
+    shift["max"] = config.shift.max_rpm;
+    shift["flashEnabled"] = config.shift.flash_enabled;
+    JsonObject units = document["units"].to<JsonObject>();
+    units["temperature"] = static_cast<unsigned>(config.units.temperature);
+    units["pressure"] = static_cast<unsigned>(config.units.pressure);
+    units["speed"] = static_cast<unsigned>(config.units.speed);
+    units["mixture"] = static_cast<unsigned>(config.units.mixture);
+    JsonObject layouts = document["layouts"].to<JsonObject>();
+    layouts["dash"] = static_cast<unsigned>(config.dash_layout);
+    layouts["track"] = static_cast<unsigned>(config.track_layout);
+    JsonObject banks = document["banks"].to<JsonObject>();
+    for (const PageId page : {PageId::Dash, PageId::Track}) {
+        JsonArray page_banks = banks[pageKey(page)].to<JsonArray>();
+        for (std::size_t layout = 0U; layout < kDashboardLayoutCount; ++layout) {
+            JsonArray tiles = page_banks.add<JsonArray>();
+            for (const TileConfig& tile : layoutTiles(config, page, static_cast<DashboardLayout>(layout)))
+                writeTile(tile, tiles.add<JsonObject>());
+        }
+    }
+    JsonObject log = document["logging"].to<JsonObject>();
+    log["autoStart"] = logging.auto_start;
+    log["trigger"] = static_cast<unsigned>(logging.trigger);
+    log["below"] = logging.comparator == LogComparator::Below;
+    log["threshold"] = logging.threshold_native;
+    log["stopDelay"] = logging.stop_delay_s;
+    log["custom"] = logging.custom_selection;
+    JsonArray selected = log["selected"].to<JsonArray>();
+    for (std::size_t i = 0U; i < parameterCount(); ++i)
+        if (logging.isSelected(static_cast<ParameterId>(i))) selected.add(static_cast<unsigned>(i));
+}
+
+bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& logging,
+                    char* error, std::size_t capacity) {
+    if (!source.is<JsonObjectConst>()) return fail(error, capacity, "Expected a JSON object");
+    if (source["source"].is<const char*>())
+        config.data_source = std::strcmp(source["source"].as<const char*>(), "can") == 0
+                                 ? DataSource::Can : DataSource::Demo;
+    readNumber(source["brightness"], config.brightness_percent);
+    readBool(source["warningSound"], config.warning_sound_enabled);
+    readNumber(source["trendWindow"], config.trend_window_s);
+    readNumber(source["rpmScaleMax"], config.rpm_scale_max);
+    readBool(source["racechrono"], config.racechrono.enabled);
+    JsonVariantConst can = source["can"];
+    if (can.is<JsonObjectConst>()) {
+        if (can["profile"].is<const char*>()) {
+            const char* id = can["profile"].as<const char*>();
+            if (std::strcmp(id, "none") != 0 && CanProfileRegistry::find(id) == nullptr)
+                return fail(error, capacity, "Unknown CAN profile");
+            config.can.profile_id.fill('\0');
+            std::strncpy(config.can.profile_id.data(), id, config.can.profile_id.size() - 1U);
+        }
+        readNumber(can["bitrate"], config.can.bitrate);
+        readNumber(can["timeout"], config.can.timeout_ms);
+        readBool(can["ack"], config.can_ack);
+    }
+    JsonVariantConst shift = source["shift"];
+    if (shift.is<JsonObjectConst>()) {
+        readNumber(shift["start"], config.shift.start_rpm);
+        readNumber(shift["red"], config.shift.red_rpm);
+        readNumber(shift["flash"], config.shift.flash_rpm);
+        readNumber(shift["max"], config.shift.max_rpm);
+        readBool(shift["flashEnabled"], config.shift.flash_enabled);
+    }
+    JsonVariantConst units = source["units"];
+    if (units.is<JsonObjectConst>()) {
+        if (units["temperature"].is<unsigned>() && units["temperature"].as<unsigned>() <= 1U)
+            config.units.temperature = static_cast<TemperatureUnit>(units["temperature"].as<unsigned>());
+        if (units["pressure"].is<unsigned>() && units["pressure"].as<unsigned>() <= 2U)
+            config.units.pressure = static_cast<PressureUnit>(units["pressure"].as<unsigned>());
+        if (units["speed"].is<unsigned>() && units["speed"].as<unsigned>() <= 1U)
+            config.units.speed = static_cast<SpeedUnit>(units["speed"].as<unsigned>());
+        if (units["mixture"].is<unsigned>() && units["mixture"].as<unsigned>() <= 1U)
+            config.units.mixture = static_cast<MixtureUnit>(units["mixture"].as<unsigned>());
+    }
+    JsonVariantConst layouts = source["layouts"];
+    if (layouts.is<JsonObjectConst>()) {
+        for (const PageId page : {PageId::Dash, PageId::Track}) {
+            JsonVariantConst value = layouts[pageKey(page)];
+            if (!value.is<unsigned>()) continue;
+            if (value.as<unsigned>() >= kDashboardLayoutCount) return fail(error, capacity, "Unknown layout");
+            (page == PageId::Dash ? config.dash_layout : config.track_layout) =
+                static_cast<DashboardLayout>(value.as<unsigned>());
+        }
+    }
+    JsonVariantConst banks = source["banks"];
+    if (banks.is<JsonObjectConst>()) {
+        for (const PageId page : {PageId::Dash, PageId::Track}) {
+            JsonArrayConst page_banks = banks[pageKey(page)].as<JsonArrayConst>();
+            std::size_t layout = 0U;
+            for (JsonVariantConst tiles : page_banks) {
+                if (layout >= kDashboardLayoutCount) break;
+                auto bank = layoutTiles(config, page, static_cast<DashboardLayout>(layout++));
+                std::size_t slot = 0U;
+                for (JsonVariantConst tile : tiles.as<JsonArrayConst>()) {
+                    if (slot >= bank.size()) break;
+                    if (!readTile(tile, bank[slot++], error, capacity)) return false;
+                }
+            }
+        }
+    }
+    JsonVariantConst log = source["logging"];
+    if (log.is<JsonObjectConst>()) {
+        readBool(log["autoStart"], logging.auto_start);
+        if (log["trigger"].is<unsigned>() && log["trigger"].as<unsigned>() < parameterCount())
+            logging.trigger = static_cast<ParameterId>(log["trigger"].as<unsigned>());
+        if (log["below"].is<bool>())
+            logging.comparator = log["below"].as<bool>() ? LogComparator::Below : LogComparator::Above;
+        readNumber(log["threshold"], logging.threshold_native);
+        readNumber(log["stopDelay"], logging.stop_delay_s);
+        readBool(log["custom"], logging.custom_selection);
+        if (log["selected"].is<JsonArrayConst>()) {
+            logging.selected.fill(0U);
+            for (JsonVariantConst id : log["selected"].as<JsonArrayConst>())
+                if (id.is<unsigned>() && id.as<unsigned>() < parameterCount())
+                    logging.setSelected(static_cast<ParameterId>(id.as<unsigned>()), true);
+        }
+        if (!logging.normalize()) return fail(error, capacity, "Invalid logging settings");
+    }
+    return true;
+}
+
+void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
+    document.clear();
+    const CanProfile* profile = CanProfileRegistry::find(config.can.profile_id.data());
+    const ParameterCapabilities capabilities =
+        ParameterCapabilities::forSource(config.data_source, profile);
+    JsonArray parameters = document["parameters"].to<JsonArray>();
+    for (std::size_t i = 0U; i < parameterCount(); ++i) {
+        const ParameterDescriptor& descriptor = parameterDescriptor(static_cast<ParameterId>(i));
+        JsonObject item = parameters.add<JsonObject>();
+        item["id"] = static_cast<unsigned>(i);
+        item["name"] = descriptor.name;
+        item["short"] = descriptor.short_name;
+        item["unit"] = static_cast<unsigned>(descriptor.native_unit);
+        item["flag"] = descriptor.kind == ParameterKind::Flag;
+        item["supported"] = capabilities.supports(static_cast<ParameterId>(i));
+    }
+    JsonArray layouts = document["layouts"].to<JsonArray>();
+    for (std::size_t i = 0U; i < kDashboardLayoutCount; ++i) {
+        JsonObject item = layouts.add<JsonObject>();
+        item["name"] = dashboardLayoutName(static_cast<DashboardLayout>(i));
+        item["slots"] = dashboardLayoutSlotCount(static_cast<DashboardLayout>(i));
+    }
+    JsonArray profiles = document["profiles"].to<JsonArray>();
+    for (std::size_t i = 0U; i < CanProfileRegistry::count(); ++i) {
+        const CanProfile* item = CanProfileRegistry::at(i);
+        if (item == nullptr) continue;
+        JsonObject entry = profiles.add<JsonObject>();
+        entry["id"] = item->id;
+        entry["name"] = item->name;
+        entry["bitrate"] = item->default_bitrate;
+    }
+}

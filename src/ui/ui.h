@@ -65,6 +65,8 @@ public:
     void showConfigFailed();
     void closeConfigScreen();
 #endif
+    // The configuration was replaced outside the touch UI (web page).
+    void configReplaced();
     static void spinDecreaseEvent(lv_event_t* event);
     static void spinIncreaseEvent(lv_event_t* event);
 private:

@@ -4,11 +4,20 @@
 #include <cstdint>
 
 #include <esp_http_server.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
+#include "logging/log_settings.h"
+#include "settings/app_config.h"
 
 // Wi-Fi access point and web page for configuration and log download.
 // Started only in CONFIG mode (the dash is paused, RaceChrono BLE and
 // logging are stopped) and fully shut down on exit to free internal RAM.
 // Built only where DIY_DASH_WIFI is defined (5 inch board for now).
+//
+// The HTTP server runs in its own task. It reads a snapshot of the
+// configuration and hands changes to the main loop through a mailbox; the
+// loop saves them with the normal ConfigRepository path.
 class ConfigPortal {
 public:
     struct Info {
@@ -23,14 +32,39 @@ public:
     unsigned clients() const;
     const Info& info() const { return info_; }
 
+    // Main loop side.
+    void setSnapshot(const AppConfig& config, const LogSettings& logging);
+    // Returns the candidate the page sent, or nullptr. Must be answered
+    // with completeChange().
+    const AppConfig* takeChange(LogSettings& logging);
+    void completeChange(bool saved);
+
 private:
     bool loadCredentials();
+    bool submit(const AppConfig& candidate, const LogSettings& logging);
+    static ConfigPortal* self(httpd_req_t* request);
     static esp_err_t handleIndex(httpd_req_t* request);
     static esp_err_t handleStatus(httpd_req_t* request);
+    static esp_err_t handleCatalog(httpd_req_t* request);
+    static esp_err_t handleConfigGet(httpd_req_t* request);
+    static esp_err_t handleConfigPost(httpd_req_t* request);
+    static esp_err_t handleBackupList(httpd_req_t* request);
+    static esp_err_t handleBackupSave(httpd_req_t* request);
+    static esp_err_t handleBackupRestore(httpd_req_t* request);
     static esp_err_t handleLogList(httpd_req_t* request);
     static esp_err_t handleLogFile(httpd_req_t* request);
     static esp_err_t handleLogDelete(httpd_req_t* request);
 
     httpd_handle_t server_ = nullptr;
     Info info_{};
+    SemaphoreHandle_t mutex_ = nullptr;
+    SemaphoreHandle_t change_done_ = nullptr;
+    // PSRAM, guarded by mutex_.
+    AppConfig* snapshot_ = nullptr;
+    AppConfig* pending_ = nullptr;
+    LogSettings snapshot_logging_{};
+    LogSettings pending_logging_{};
+    bool change_ready_ = false;
+    bool change_taken_ = false;
+    bool change_saved_ = false;
 };

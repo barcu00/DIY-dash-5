@@ -1,0 +1,98 @@
+#include <cstring>
+
+#include <unity.h>
+
+// Production changes caught: a tile, layout, unit or logging field lost
+// or shifted between JSON and AppConfig (backups would restore the wrong
+// bank), and bad values from the web page accepted silently.
+
+#include "net/config_json.h"
+#include "ui/dashboard_layout.h"
+
+void test_round_trip_keeps_every_bank_and_setting() {
+    static AppConfig config;
+    AppConfig::setDefaults(config);
+    config.units.pressure = PressureUnit::Psi;
+    config.dash_layout = DashboardLayout::AnalogTwin;
+    config.can_ack = true;
+    layoutTiles(config, PageId::Track, DashboardLayout::Endurance)[3].parameter = ParameterId::Egt1;
+    layoutTiles(config, PageId::Dash, DashboardLayout::OemSport)[1].warning = {true, WarningDirection::Below, 2.5f, 0.2f, 300U};
+    LogSettings logging;
+    logging.auto_start = true;
+    logging.custom_selection = true;
+    logging.setSelected(ParameterId::Rpm, true);
+
+    JsonDocument document;
+    writeConfigJson(config, logging, document);
+    static AppConfig loaded;
+    AppConfig::setDefaults(loaded);
+    LogSettings loaded_logging;
+    char error[64] = "";
+    TEST_ASSERT_TRUE(readConfigJson(document.as<JsonVariantConst>(), loaded, loaded_logging, error, sizeof(error)));
+    TEST_ASSERT_TRUE(loaded.validate().valid);
+    TEST_ASSERT_EQUAL(PressureUnit::Psi, loaded.units.pressure);
+    TEST_ASSERT_EQUAL(DashboardLayout::AnalogTwin, loaded.dash_layout);
+    TEST_ASSERT_TRUE(loaded.can_ack);
+    TEST_ASSERT_EQUAL(ParameterId::Egt1,
+        layoutTiles(loaded, PageId::Track, DashboardLayout::Endurance)[3].parameter);
+    const TileConfig& warned = layoutTiles(loaded, PageId::Dash, DashboardLayout::OemSport)[1];
+    TEST_ASSERT_TRUE(warned.warning.enabled);
+    TEST_ASSERT_EQUAL(WarningDirection::Below, warned.warning.direction);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.5f, warned.warning.threshold_native);
+    TEST_ASSERT_EQUAL_UINT16(300U, warned.warning.delay_ms);
+    TEST_ASSERT_TRUE(loaded_logging.auto_start);
+    TEST_ASSERT_TRUE(loaded_logging.isSelected(ParameterId::Rpm));
+    TEST_ASSERT_EQUAL_UINT32(1U, loaded_logging.selectedCount());
+}
+
+void test_partial_document_changes_only_given_fields() {
+    static AppConfig config;
+    AppConfig::setDefaults(config);
+    const uint8_t brightness = config.brightness_percent;
+    JsonDocument document;
+    deserializeJson(document, "{\"units\":{\"temperature\":1},\"layouts\":{\"track\":7}}");
+    LogSettings logging;
+    char error[64] = "";
+    TEST_ASSERT_TRUE(readConfigJson(document.as<JsonVariantConst>(), config, logging, error, sizeof(error)));
+    TEST_ASSERT_EQUAL(TemperatureUnit::Fahrenheit, config.units.temperature);
+    TEST_ASSERT_EQUAL(DashboardLayout::Endurance, config.track_layout);
+    TEST_ASSERT_EQUAL_UINT8(brightness, config.brightness_percent);
+}
+
+void test_rejects_unknown_profile_layout_and_parameter() {
+    static AppConfig config;
+    LogSettings logging;
+    char error[64] = "";
+    const char* bad[] = {
+        "{\"can\":{\"profile\":\"no_such_ecu\"}}",
+        "{\"layouts\":{\"dash\":10}}",
+        "{\"banks\":{\"dash\":[[{\"p\":250}]]}}",
+    };
+    for (const char* text : bad) {
+        AppConfig::setDefaults(config);
+        JsonDocument document;
+        deserializeJson(document, text);
+        TEST_ASSERT_FALSE(readConfigJson(document.as<JsonVariantConst>(), config, logging, error, sizeof(error)));
+        TEST_ASSERT_TRUE(std::strlen(error) > 0U);
+    }
+}
+
+void test_catalog_lists_every_parameter_layout_and_profile() {
+    static AppConfig config;
+    AppConfig::setDefaults(config);
+    JsonDocument document;
+    writeCatalogJson(config, document);
+    TEST_ASSERT_EQUAL_UINT32(parameterCount(), document["parameters"].size());
+    TEST_ASSERT_EQUAL_UINT32(kDashboardLayoutCount, document["layouts"].size());
+    TEST_ASSERT_TRUE(document["profiles"].size() > 0U);
+    TEST_ASSERT_EQUAL_STRING("FULL GRID", document["layouts"][0]["name"].as<const char*>());
+}
+
+int main(int, char**) {
+    UNITY_BEGIN();
+    RUN_TEST(test_round_trip_keeps_every_bank_and_setting);
+    RUN_TEST(test_partial_document_changes_only_given_fields);
+    RUN_TEST(test_rejects_unknown_profile_layout_and_parameter);
+    RUN_TEST(test_catalog_lists_every_parameter_layout_and_profile);
+    return UNITY_END();
+}
