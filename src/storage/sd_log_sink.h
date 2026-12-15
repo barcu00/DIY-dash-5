@@ -8,10 +8,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <sd_protocol_types.h>
 
 #include "logging/data_logger.h"
-
-struct sdmmc_card_t;
 
 // Log files on the TF card (SPI: MOSI 11, SCK 12, MISO 13, CS = EXIO4 held
 // low by BoardDisplay::enableSdCard()). A background task mounts the card,
