@@ -18,6 +18,7 @@ h2{margin:0;font-size:12px;letter-spacing:.08em;color:var(--muted);text-transfor
 label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label.row{flex-direction:row;color:var(--fg);font-size:14px}
 input,select,button,a.b{background:#0b0f13;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit}
 input[type=checkbox]{width:18px;height:18px;padding:0}
 button,a.b{cursor:pointer;color:var(--accent);text-decoration:none}button.del{color:var(--red)}
