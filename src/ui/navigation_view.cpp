@@ -5,6 +5,7 @@
 #include "ui_theme.h"
 
 namespace {
+bool recording=false;
 void separators(lv_event_t* event) {
     auto* ctx=lv_event_get_draw_ctx(event); lv_area_t a;
     lv_obj_get_coords(lv_event_get_target(event),&a);
@@ -16,7 +17,24 @@ void separators(lv_event_t* event) {
         p={a.x2,static_cast<lv_coord_t>(a.y1+14)};
         q={a.x2,static_cast<lv_coord_t>(a.y2-6)}; lv_draw_line(ctx,&d,&p,&q);
     }
+    if(i==0 && recording) {
+        const lv_coord_t cy=static_cast<lv_coord_t>((a.y1+a.y2)/2+2);
+        lv_draw_rect_dsc_t dot; lv_draw_rect_dsc_init(&dot);
+        dot.bg_color=UiTheme::red(); dot.radius=LV_RADIUS_CIRCLE;
+        const lv_area_t circle{static_cast<lv_coord_t>(a.x1+8),static_cast<lv_coord_t>(cy-6),
+                               static_cast<lv_coord_t>(a.x1+20),static_cast<lv_coord_t>(cy+6)};
+        lv_draw_rect(ctx,&dot,&circle);
+        lv_draw_label_dsc_t text; lv_draw_label_dsc_init(&text);
+        text.color=UiTheme::red(); text.font=&lv_font_montserrat_12;
+        const lv_area_t area{static_cast<lv_coord_t>(a.x1+24),static_cast<lv_coord_t>(cy-8),
+                             static_cast<lv_coord_t>(a.x1+58),static_cast<lv_coord_t>(cy+8)};
+        lv_draw_label(ctx,&text,&area,"REC",nullptr);
+    }
 }
+}
+bool setNavigationRecording(bool value) {
+    if(value==recording)return false;
+    recording=value; return true;
 }
 void createNavigationView(lv_obj_t* parent,int active,lv_event_cb_t callback) {
     constexpr const char* labels[]={"DASH","TRACK","SETTINGS"};

@@ -9,6 +9,7 @@
 #include "can/can_status.h"
 #include "ecu/parameter_capabilities.h"
 #include "odometer/odometer_model.h"
+#include "logging/data_logger.h"
 #include "settings/app_config.h"
 #include "telemetry/vehicle_state.h"
 #include "telemetry/composite_telemetry_view.h"
@@ -54,6 +55,7 @@ public:
     bool takeWarningTest();
     bool takeRaceChronoRestart();
     void setOdometer(OdometerModel* odometer) { odometer_ = odometer; }
+    void setLogger(DataLogger* logger) { logger_ = logger; }
     static void spinDecreaseEvent(lv_event_t* event);
     static void spinIncreaseEvent(lv_event_t* event);
 private:
@@ -96,6 +98,15 @@ private:
     void refreshOdometerSettings();
     void applyOdometerField();
     static void odometerEvent(lv_event_t* event);
+    void createLoggingSettings(lv_obj_t* panel);
+    void destroyLoggingPage();
+    void renderLoggingMain();
+    void renderLoggingList();
+    void refreshLoggingSettings();
+    void applyLoggingThreshold();
+    void scheduleLoggingRender(uint8_t view);
+    static void loggingRenderAsync(void* data);
+    static void loggingEvent(lv_event_t* event);
     void clearSettingsWidgets();
     void createNavigation(lv_obj_t* parent, Page active);
     void applyLayout(Page page, const AppConfig& config);
@@ -174,6 +185,8 @@ private:
     // copies off the LVGL call stack. Handlers are not re-entrant.
     std::unique_ptr<AppConfig> candidate_scratch_;
     OdometerModel* odometer_ = nullptr;
+    DataLogger* logger_ = nullptr;
+    struct LoggingPage* logging_page_ = nullptr;  // PSRAM, only while the page is open
     lv_obj_t* odometer_value_ = nullptr;
     lv_obj_t* odometer_status_ = nullptr;
     lv_obj_t* odometer_field_ = nullptr;

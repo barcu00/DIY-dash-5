@@ -29,6 +29,13 @@ bool BoardDisplay::beginBuzzer() {
     return buzzer_ready_;
 }
 
+bool BoardDisplay::enableSdCard() {
+    auto* adapter = board_ ? board_->getIO_Expander() : nullptr;
+    auto* expander = adapter ? adapter->getBase() : nullptr;
+    return expander && expander->pinMode(4, OUTPUT) &&
+           expander->digitalWrite(4, LOW);
+}
+
 void BoardDisplay::setBuzzer(bool on) {
     if (!buzzer_ready_ || on == buzzer_on_) return;
     if (board_->getIO_Expander()->getBase()->digitalWrite(8, on ? LOW : HIGH))

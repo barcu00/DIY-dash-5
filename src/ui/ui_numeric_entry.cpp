@@ -3,6 +3,7 @@
 #include <cstdio>
 #include "ui/editor_widgets.h"
 #include "ui/editor_value_model.h"
+#include "ui/logging_page.h"
 #include "racechrono/racechrono_channel_catalog.h"
 using namespace EditorWidgets;
 void Ui::bindNumeric(lv_obj_t* widget,const char* title,float minimum,float maximum,
@@ -74,6 +75,7 @@ void Ui::numericKeyEvent(lv_event_t* e) {
         if(binding.slider) {lv_slider_set_value(binding.widget,std::lround(value),LV_ANIM_OFF);lv_event_send(binding.widget,LV_EVENT_VALUE_CHANGED,nullptr);}
         else lv_spinbox_set_value(binding.widget,std::lround(value*(binding.decimals ? 10:1)));
         if(binding.widget==s->odometer_field_ && s->odometer_field_) {s->applyOdometerField();return;}
+        if(s->logging_page_ && binding.widget==s->logging_page_->threshold_field) {s->applyLoggingThreshold();return;}
         if(s->editor_.isOpen()) {s->syncEditorDraftFromControls();s->refreshEditorPreview();}
         s->refreshNumericFields();return;
     }

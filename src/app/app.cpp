@@ -3,7 +3,10 @@
 #include <Arduino.h>
 
 #include "ecu/can_profile_registry.h"
+#include "logging/large_alloc.h"
 #include "odometer/distance_source.h"
+#include "settings/nvs_log_settings_store.h"
+#include "storage/sd_log_sink.h"
 
 bool App::begin() {
     config_repository_.load(config_);
@@ -24,7 +27,9 @@ bool App::begin() {
     }
 
     beginOdometer(now);
+    beginLogging();
     ui_.setOdometer(&odometer_);
+    ui_.setLogger(logger_);
     ui_.begin(config_, board_);
     telemetry_.update(now);
     const UiRuntimeStatus status = runtimeStatus(now);
@@ -63,6 +68,7 @@ void App::loop() {
     racechrono_runtime_.service(now);
     telemetry_.update(now);
     serviceOdometer(now);
+    serviceLogging(now);
 
     if (frame_scheduler_.takeShift(now)) {
         const CompositeTelemetryView combined = telemetryView();
@@ -146,6 +152,28 @@ void App::beginOdometer(uint32_t now_ms) {
                   : result == OdometerLoadResult::Corrupt ? "corrupt record, reset"
                                                           : "storage unavailable",
                   odometer_.odometerKm());
+}
+
+void App::beginLogging() {
+    if (!board_.enableSdCard())
+        Serial.println("[LOG] WARNING: TF card select (EXIO4) failed");
+    sd_card_ = createLarge<SdLogSink>();
+    if (sd_card_ == nullptr || !sd_card_->begin()) {
+        Serial.println("[LOG] WARNING: SD card task unavailable, logging disabled");
+        return;
+    }
+    logger_ = createLarge<DataLogger>(sd_card_);
+    if (logger_ == nullptr) return;
+    LogSettings settings{};
+    if (NvsLogSettingsStore{}.load(settings)) logger_->setSettings(settings);
+    (void)logger_->takeSettingsChanged();
+}
+
+void App::serviceLogging(uint32_t now_ms) {
+    if (logger_ == nullptr) return;
+    const CompositeTelemetryView view = telemetryView();
+    logger_->service(view, config_.units, config_.data_source, decoder_.profile(), now_ms);
+    if (logger_->takeSettingsChanged()) NvsLogSettingsStore{}.save(logger_->settings());
 }
 
 void App::serviceOdometer(uint32_t now_ms) {

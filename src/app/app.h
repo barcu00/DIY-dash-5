@@ -18,6 +18,9 @@
 #include "racechrono/racechrono_runtime.h"
 #include "odometer/odometer_model.h"
 #include "settings/nvs_odometer_store.h"
+#include "logging/data_logger.h"
+
+class SdLogSink;
 
 class App {
 public:
@@ -30,6 +33,8 @@ private:
     [[gnu::noinline]] void serviceConfigCommit(uint32_t now_ms);
     void beginOdometer(uint32_t now_ms);
     void serviceOdometer(uint32_t now_ms);
+    void beginLogging();
+    void serviceLogging(uint32_t now_ms);
     CompositeTelemetryView telemetryView() const;
 
     BoardDisplay board_;
@@ -49,6 +54,9 @@ private:
     OdometerModel odometer_{};
     NvsOdometerStore odometer_store_{};
     bool odometer_storage_ready_ = false;
+    // Created in PSRAM in begin(): only the pointers cost internal RAM.
+    SdLogSink* sd_card_ = nullptr;
+    DataLogger* logger_ = nullptr;
     uint32_t odometer_load_retry_ms_ = 0U;
     bool ready_ = false;
 };

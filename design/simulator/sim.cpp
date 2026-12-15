@@ -6,6 +6,7 @@
 // from the DEMO source. The loop follows App::loop.
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <emscripten.h>
 #include <lvgl.h>
@@ -14,6 +15,7 @@
 #include "board/lvgl_memory.h"
 #include "config/dashboard_config.h"
 #include "ecu/ecu_can_decoder.h"
+#include "logging/data_logger.h"
 #include "odometer/distance_source.h"
 #include "odometer/odometer_model.h"
 #include "racechrono/racechrono_telemetry.h"
@@ -52,6 +54,23 @@ private:
     std::size_t stored_ = 0U;
 };
 
+// Virtual TF card: accepts log data and discards it, so the LOGGING page,
+// auto start and the REC mark can be tried in the browser.
+class SimLogSink : public LogSink {
+public:
+    bool available() override { return true; }
+    bool open(char* name, std::size_t capacity) override {
+        std::snprintf(name, capacity, "LOG%05u.CSV", ++index_);
+        return true;
+    }
+    bool write(const char*, std::size_t length) override { written_ += length; return true; }
+    bool close() override { return true; }
+    uint64_t freeBytes() override { return 31000000000ULL - written_; }
+private:
+    unsigned index_ = 0U;
+    uint64_t written_ = 0U;
+};
+
 lv_color_t draw_buffer[kWidth * kHeight];
 uint8_t rgba[kWidth * kHeight * 4];
 int pointer_x = 0, pointer_y = 0;
@@ -71,6 +90,8 @@ OdometerModel odometer;
 TileWarningEngine warnings;
 FrameScheduler scheduler;
 Ui ui;
+SimLogSink sim_card;
+DataLogger logger(&sim_card);
 uint32_t last_tick_ms = 0U;
 uint32_t ui_updates = 0U;
 
@@ -145,6 +166,7 @@ void frame() {
     // DEMO data never counts towards the odometer, exactly as on the board.
     odometer.integrate(selectDistanceSpeed(odometer.settings(), view,
                                            telemetry.demoActive()), now);
+    logger.service(view, config.units, config.data_source, nullptr, now);
     if (scheduler.takeShift(now)) {
         warnings.evaluate(config, view, now);
         ui.updateShiftLight(telemetry.state(), now, config.shift);
@@ -187,6 +209,7 @@ int main() {
     telemetry.selectSource(DataSource::Demo, now);
     ui.setDataContext(DataSource::Demo, nullptr);
     ui.setOdometer(&odometer);
+    ui.setLogger(&logger);
     ui.begin(config, board);
     telemetry.update(now);
     const CompositeTelemetryView view(telemetry.state(), racechrono, &odometer);

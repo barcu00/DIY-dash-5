@@ -37,7 +37,7 @@ jobs:
             xargs -0 -P "$(nproc)" -I{} sh -c 'emcc '"$flags"' -c "$1" -o "/tmp/sim-obj/$(echo "$1" | tr / _).o"' _ {}
           em++ -std=c++17 $flags \
             design/simulator/sim.cpp src/settings/app_config.cpp src/settings/config_repository.cpp \
-            $(find src/telemetry src/ecu src/alarms src/odometer -name '*.cpp') \
+            $(find src/telemetry src/ecu src/alarms src/odometer src/logging -name '*.cpp') \
             $(find src/racechrono -name '*.cpp' ! -name 'racechrono_ble_transport.cpp') \
             $(find src/ui -maxdepth 1 -name '*.cpp') \
             /tmp/sim-obj/*.o \

@@ -141,6 +141,7 @@ void Ui::applyLayout(Page page, const AppConfig& config) {
 }
 void Ui::clearSettingsWidgets() {
     numeric_binding_count_=0;
+    destroyLoggingPage();
     rpm_preview_blocks_.fill(nullptr);
     settings_status_ = nullptr;
     odometer_value_ = nullptr;
@@ -227,7 +228,8 @@ void Ui::showSettings(SettingsCategory category) {
         category == SettingsCategory::ShiftLight ? "RPM & SHIFT LIGHT" :
         category == SettingsCategory::Units ? "UNITS" :
         category == SettingsCategory::Layouts ? "LAYOUTS" :
-        category == SettingsCategory::Odometer ? "ODOMETER & TRIP" : "SYSTEM");
+        category == SettingsCategory::Odometer ? "ODOMETER & TRIP" :
+        category == SettingsCategory::Logging ? "LOGGING" : "SYSTEM");
     if (category != SettingsCategory::Home) {
         settings_back_ = makeButton(
             settings_, "< BACK", 20, 18, 120, 38,
@@ -244,6 +246,7 @@ void Ui::showSettings(SettingsCategory category) {
     if (category == SettingsCategory::Layouts) createLayoutSettings(panel);
     if (category == SettingsCategory::System) createSystemSettings(panel);
     if (category == SettingsCategory::Odometer) createOdometerSettings(panel);
+    if (category == SettingsCategory::Logging) createLoggingSettings(panel);
     createNavigation(settings_, Page::Settings);
     lv_scr_load(settings_);
     if (previous && previous != settings_) lv_obj_del_async(previous);
@@ -253,12 +256,12 @@ void Ui::showSettings(SettingsCategory category) {
 void Ui::createSettingsHome(lv_obj_t* panel) {
     constexpr const char* names[] = {
         "DISPLAY", "DATA & CAN", "RPM & SHIFT LIGHT", "UNITS",
-        "LAYOUTS", "ODOMETER & TRIP", "SYSTEM"};
+        "LAYOUTS", "ODOMETER & TRIP", "SYSTEM", "LOGGING"};
     constexpr SettingsCategory categories[] = {
         SettingsCategory::Display, SettingsCategory::DataCan,
         SettingsCategory::ShiftLight, SettingsCategory::Units,
         SettingsCategory::Layouts, SettingsCategory::Odometer,
-        SettingsCategory::System};
+        SettingsCategory::System, SettingsCategory::Logging};
     constexpr int kCards = sizeof(categories) / sizeof(categories[0]);
     for (int index = 0; index < kCards; ++index) {
         const int column = index % 4;
@@ -627,6 +630,13 @@ void Ui::update(const CompositeTelemetryView& state,
         update_policy_.shouldUpdateSettingsStatus(diagnostics.uptime_ms)) {
         refreshOdometerSettings();
     }
+    if (settings_flow_.category() == SettingsCategory::Logging &&
+        !auxiliary_screen_ && lv_scr_act() == settings_ &&
+        update_policy_.shouldUpdateSettingsStatus(diagnostics.uptime_ms)) {
+        refreshLoggingSettings();
+    }
+    if (logger_ && setNavigationRecording(logger_->status().recording))
+        lv_obj_invalidate(lv_scr_act());
     if (commit_toast_ &&
         static_cast<int32_t>(lv_tick_get() - commit_toast_until_ms_) >= 0) {
         lv_obj_add_flag(commit_toast_, LV_OBJ_FLAG_HIDDEN);
