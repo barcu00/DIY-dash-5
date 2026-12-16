@@ -325,6 +325,8 @@ flags show `UNAVAILABLE` and never retain the active color.
 | BMW MS43 Stock | Verified | 500 kbit/s | Stock `0x316`, `0x329`, and `0x545` powertrain frames and verified states |
 | Link Generic Dash | Experimental | 1000 kbit/s | Generic Dash frame `0x3E8`; ECU transmission must be configured |
 | PSA Citroën C2 VTS engine | Experimental | 500 kbit/s | HS.IS `0x208` and `0x488`; RPM, TPS, CLT, oil and intake temperature |
+| BMW F30 Petrol | Experimental | 500 kbit/s | F-series PT-CAN `0x0D9`, `0x0F3`, `0x1A1`, `0x281`, `0x3F9`, `0x3FB`; tap behind the gateway, not OBD |
+| BMW F30 Diesel | Experimental | 500 kbit/s | Same frames as F30 Petrol, RPM limited to 6000 |
 
 The BMW profile is stock and passive. It does not require an OLM or K-line
 patch and does not use a custom `0x33C` stream. The PSA profile uses engine CAN

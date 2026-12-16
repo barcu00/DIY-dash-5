@@ -139,7 +139,7 @@ replaces the partition table and clears existing settings. Flashing only
   RaceChrono uses service `0x1FF8`, saves its enable state on exit, and does not
   restart or replace engine CAN/DEMO telemetry.
 - The profile picker offers `none`, six source-pinned ECU profiles including
-  BMW MS43 Stock, and separately marked experimental Link and PSA C2 profiles.
+  BMW MS43 Stock, and separately marked experimental Link, PSA C2 and BMW F30 petrol/diesel profiles.
   MS43 uses only stock receive-only CAN; OLM/custom `0x33C` is absent. Selecting `none`
   is the safe no-decoder state. A parameter not supplied by the active profile
   displays `---`.

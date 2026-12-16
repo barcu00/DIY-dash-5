@@ -93,6 +93,30 @@ bool EcuCanDecoder::decode(const CanFrame& frame, VehicleState& state,
                              (1ULL << extracted)) != 0U
                         ? 1.0f
                         : 0.0f;
+                } else if (definition.kind == CanSignalKind::Linear &&
+                           definition.raw_mask != 0U) {
+                    // Bit field inside an unsigned field (e.g. 12-bit value
+                    // starting at bit 4): (raw & mask) >> shift.
+                    const std::size_t width_bits = width * 8U;
+                    const uint32_t width_mask = width == sizeof(uint32_t)
+                        ? UINT32_MAX
+                        : (1U << width_bits) - 1U;
+                    const bool is_unsigned =
+                        definition.raw_type == RawType::Unsigned8 ||
+                        definition.raw_type == RawType::Unsigned16 ||
+                        definition.raw_type == RawType::Unsigned32;
+                    if (!is_unsigned ||
+                        (definition.raw_mask & ~width_mask) != 0U ||
+                        definition.raw_shift >= width_bits) {
+                        return false;
+                    }
+                    const uint32_t raw = readUnsigned(
+                        raw_data, width, definition.byte_order);
+                    value = static_cast<float>(
+                                (raw & definition.raw_mask) >>
+                                definition.raw_shift) *
+                                definition.scale +
+                            definition.bias;
                 } else if (definition.kind == CanSignalKind::Linear) {
                     const float raw = readRaw(raw_data, definition.raw_type,
                                               definition.byte_order);

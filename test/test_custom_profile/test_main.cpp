@@ -116,6 +116,16 @@ void test_moving_and_removing_signals_keeps_frames_consistent() {
     TEST_ASSERT_EQUAL_UINT8(0U, profile.frame_count);
 }
 
+void test_copy_skips_bit_field_values_it_cannot_express() {
+    CustomCanProfile profile{};
+    // F30: RPM, pedal, battery, gear are bit fields; five 2-bit states.
+    TEST_ASSERT_EQUAL_UINT32(9U, copyProfileToCustom(
+        *CanProfileRegistry::find("bmw_f30_petrol_experimental"), profile));
+    TEST_ASSERT_EQUAL_UINT32(4U, profile.signal_count);
+    char error[64] = "";
+    TEST_ASSERT_TRUE_MESSAGE(validateCustomProfile(profile, error, sizeof(error)), error);
+}
+
 void test_registry_lists_and_finds_the_custom_profile_only_while_set() {
     const std::size_t built_in = CanProfileRegistry::count();
     copyProfileToCustom(kBmwMs43StockProfile, profile);
@@ -135,6 +145,7 @@ int main(int, char**) {
     RUN_TEST(test_extended_id_inverted_flag_and_big_endian_value);
     RUN_TEST(test_validation_rejects_bad_definitions);
     RUN_TEST(test_moving_and_removing_signals_keeps_frames_consistent);
+    RUN_TEST(test_copy_skips_bit_field_values_it_cannot_express);
     RUN_TEST(test_registry_lists_and_finds_the_custom_profile_only_while_set);
     return UNITY_END();
 }

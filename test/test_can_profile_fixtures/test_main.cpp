@@ -623,6 +623,72 @@ void test_frame_with_only_implausible_values_is_not_accepted() {
     TEST_ASSERT_FALSE(state.get(ParameterId::Clt).valid);
 }
 
+void test_bmw_f30_ptcan_decodes_bit_fields_and_states() {
+    VehicleState engine = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x0F3U, 8U, {0U, 0xC5U, 0x12U, 0x23U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(engine, ParameterId::Rpm, 3000.0f);
+    assertValue(engine, ParameterId::UpshiftRequest, 1.0f);
+
+    VehicleState pedal = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x0D9U, 8U, {0U, 0U, 0xD0U, 0xF7U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(pedal, ParameterId::AcceleratorPosition, 50.0f);
+
+    VehicleState speed = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x1A1U, 8U, {0U, 0U, 0x00U, 0x19U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(speed, ParameterId::Speed, 100.0f);
+
+    VehicleState battery = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x281U, 8U, {0xACU, 0x53U, 0U, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(battery, ParameterId::BatteryVoltage, 14.1f);
+
+    VehicleState temps = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x3F9U, 8U, {0U, 0U, 0U, 0x46U, 138U, 148U, 0xF7U, 0U},
+                 false, false});
+    assertValue(temps, ParameterId::Clt, 90.0f);
+    assertValue(temps, ParameterId::OilTemperature, 100.0f);
+    assertValue(temps, ParameterId::Gear, 3.0f);
+    assertValue(temps, ParameterId::EngineRunning, 1.0f);
+    assertValue(temps, ParameterId::ClutchPressed, 1.0f);
+    assertValue(temps, ParameterId::IdleActive, 0.0f);
+
+    VehicleState neutral = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x3F9U, 8U, {0U, 0U, 0U, 0x02U, 138U, 148U, 0x01U, 0U},
+                 false, false});
+    TEST_ASSERT_FALSE(neutral.get(ParameterId::Gear).valid);
+    assertValue(neutral, ParameterId::IdleActive, 1.0f);
+
+    VehicleState ambient = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x3FBU, 8U, {207U, 0U, 0x02U, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(ambient, ParameterId::BarometricPressure, 1.012f, 0.001f);
+    assertValue(ambient, ParameterId::CoolantOverheat, 1.0f);
+}
+
+void test_bmw_f30_diesel_limits_rpm_range() {
+    VehicleState normal = decode(
+        "bmw_f30_diesel_experimental",
+        CanFrame{0x0F3U, 8U, {0U, 0x40U, 0x1FU, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(normal, ParameterId::Rpm, 5000.0f);
+
+    VehicleState high = decode(
+        "bmw_f30_diesel_experimental",
+        CanFrame{0x0F3U, 8U, {0U, 0xC0U, 0x2BU, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    TEST_ASSERT_FALSE(high.get(ParameterId::Rpm).valid);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_ecumaster_core_frames_decode_to_native_units);
@@ -641,6 +707,8 @@ int main(int, char**) {
     RUN_TEST(test_bmw_ms43_stock_decodes_documented_numeric_signals);
     RUN_TEST(test_bmw_ms43_stock_decodes_documented_engine_flags);
     RUN_TEST(test_bmw_ms43_stock_flag_bits_clear_to_off);
+    RUN_TEST(test_bmw_f30_ptcan_decodes_bit_fields_and_states);
+    RUN_TEST(test_bmw_f30_diesel_limits_rpm_range);
     RUN_TEST(test_ecumaster_decodes_all_approved_status_flags);
     RUN_TEST(test_rusefi_decodes_all_approved_status_flags);
     RUN_TEST(test_maxxecu_decodes_all_approved_status_flags);

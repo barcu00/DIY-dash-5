@@ -158,6 +158,9 @@ std::size_t copyProfileToCustom(const CanProfile& source, CustomCanProfile& targ
                 signal.kind = CustomSignalKind::Flag;
                 signal.bit = static_cast<uint8_t>(bit);
                 signal.inverted = active_zero;
+            } else if (definition.raw_mask != 0U) {
+                ++skipped;  // bit-field values are not expressible in CUSTOM
+                continue;
             } else {
                 signal.kind = CustomSignalKind::Value;
                 signal.scale = definition.scale;

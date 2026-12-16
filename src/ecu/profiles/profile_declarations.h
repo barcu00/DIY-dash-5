@@ -10,3 +10,5 @@ extern const CanProfile kSpeeduinoHaltechProfile;
 extern const CanProfile kBmwMs43StockProfile;
 extern const CanProfile kLinkGenericDashProfile;
 extern const CanProfile kPsaC2VtsProfile;
+extern const CanProfile kBmwF30PetrolProfile;
+extern const CanProfile kBmwF30DieselProfile;

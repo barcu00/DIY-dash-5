@@ -14,9 +14,11 @@ void test_registry_contains_all_source_audited_profiles() {
         "bmw_ms43_stock",
         "link_generic_dash_experimental",
         "psa_c2_vts_engine_experimental",
+        "bmw_f30_petrol_experimental",
+        "bmw_f30_diesel_experimental",
     };
 
-    TEST_ASSERT_EQUAL_UINT32(8U, CanProfileRegistry::count());
+    TEST_ASSERT_EQUAL_UINT32(10U, CanProfileRegistry::count());
     for (const char* id : ids) {
         const CanProfile* profile = CanProfileRegistry::find(id);
         TEST_ASSERT_NOT_NULL(profile);
