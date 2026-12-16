@@ -33,7 +33,7 @@ CanDriver::~CanDriver() {
     stop();
 }
 
-bool CanDriver::begin(uint32_t bitrate, bool acknowledge) {
+bool CanDriver::begin(uint32_t bitrate, bool acknowledge, bool transmit) {
     stop();
 
     twai_timing_config_t timing{};
@@ -44,8 +44,8 @@ bool CanDriver::begin(uint32_t bitrate, bool acknowledge) {
     twai_general_config_t general = TWAI_GENERAL_CONFIG_DEFAULT(
         static_cast<gpio_num_t>(DashboardConfig::kCanTxGpio),
         static_cast<gpio_num_t>(DashboardConfig::kCanRxGpio),
-        acknowledge ? TWAI_MODE_NORMAL : TWAI_MODE_LISTEN_ONLY);
-    general.tx_queue_len = 0U;
+        acknowledge || transmit ? TWAI_MODE_NORMAL : TWAI_MODE_LISTEN_ONLY);
+    general.tx_queue_len = transmit ? 32U : 0U;
     general.rx_queue_len = DashboardConfig::kCanRxQueueLength;
     const twai_filter_config_t filter = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
@@ -61,8 +61,27 @@ bool CanDriver::begin(uint32_t bitrate, bool acknowledge) {
     received_frames_ = 0U;
     rejected_frames_ = 0U;
     health_ = CanHealth{};
+    transmit_ = transmit;
     running_ = true;
     return true;
+}
+
+bool CanDriver::send(const CanFrame& frame) {
+    if (!running_ || !transmit_ || frame.dlc > sizeof(frame.data)) return false;
+    twai_message_t message{};
+    message.identifier = frame.id;
+    message.extd = frame.extended ? 1U : 0U;
+    message.data_length_code = frame.dlc;
+    std::memcpy(message.data, frame.data, frame.dlc);
+    if (twai_transmit(&message, 0) == ESP_OK) return true;
+    // Bus-off (e.g. nobody acknowledges while the car sleeps): recover and
+    // let the caller retry later.
+    twai_status_info_t info{};
+    if (twai_get_status_info(&info) == ESP_OK) {
+        if (info.state == TWAI_STATE_BUS_OFF) twai_initiate_recovery();
+        else if (info.state == TWAI_STATE_STOPPED) twai_start();  // recovered
+    }
+    return false;
 }
 
 bool CanDriver::poll(CanFrame& frame) {
@@ -98,6 +117,7 @@ void CanDriver::stop() {
         twai_driver_uninstall();
     }
     running_ = false;
+    transmit_ = false;
     bitrate_ = 0U;
 }
 

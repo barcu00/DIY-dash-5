@@ -44,103 +44,8 @@ bool EcuCanDecoder::decode(const CanFrame& frame, VehicleState& state,
                 }
             }
 
-            // Structural problems (bad definition, short payload) reject the
-            // whole frame. A single implausible value only invalidates its
-            // own signal: one sensor fault must not blank co-packed channels
-            // such as oil pressure or coolant temperature.
-            struct StagedValue {
-                VehicleSignal signal;
-                float value;
-                bool plausible;
-            };
-            constexpr std::size_t kMaximumSignalsPerFrame = 24U;
-            if (candidate.signal_count > kMaximumSignalsPerFrame) {
-                return false;
-            }
-            std::array<StagedValue, kMaximumSignalsPerFrame> staged{};
-            for (std::size_t signal_index = 0U;
-                 signal_index < candidate.signal_count; ++signal_index) {
-                const CanSignalDefinition& definition =
-                    candidate.signals[signal_index];
-                const std::size_t width = rawWidth(definition.raw_type);
-                if (width == 0U || definition.byte_offset > frame.dlc ||
-                    width > static_cast<std::size_t>(
-                                frame.dlc - definition.byte_offset)) {
-                    return false;
-                }
-                const uint8_t* raw_data =
-                    frame.data + definition.byte_offset;
-                float value = 0.0f;
-                if (definition.kind == CanSignalKind::MaskedFlag) {
-                    const std::size_t width_bits = width * 8U;
-                    const uint32_t width_mask = width == sizeof(uint32_t)
-                        ? UINT32_MAX
-                        : (1U << width_bits) - 1U;
-                    if (definition.raw_mask == 0U ||
-                        (definition.raw_mask & ~width_mask) != 0U ||
-                        definition.raw_shift >= width_bits ||
-                        definition.active_values_mask == 0U) {
-                        return false;
-                    }
-                    const uint32_t raw = readUnsigned(
-                        raw_data, width, definition.byte_order);
-                    const uint32_t extracted =
-                        (raw & definition.raw_mask) >> definition.raw_shift;
-                    if (extracted >= 64U) {
-                        return false;
-                    }
-                    value = (definition.active_values_mask &
-                             (1ULL << extracted)) != 0U
-                        ? 1.0f
-                        : 0.0f;
-                } else if (definition.kind == CanSignalKind::Linear &&
-                           definition.raw_mask != 0U) {
-                    // Bit field inside an unsigned field (e.g. 12-bit value
-                    // starting at bit 4): (raw & mask) >> shift.
-                    const std::size_t width_bits = width * 8U;
-                    const uint32_t width_mask = width == sizeof(uint32_t)
-                        ? UINT32_MAX
-                        : (1U << width_bits) - 1U;
-                    const bool is_unsigned =
-                        definition.raw_type == RawType::Unsigned8 ||
-                        definition.raw_type == RawType::Unsigned16 ||
-                        definition.raw_type == RawType::Unsigned32;
-                    if (!is_unsigned ||
-                        (definition.raw_mask & ~width_mask) != 0U ||
-                        definition.raw_shift >= width_bits) {
-                        return false;
-                    }
-                    const uint32_t raw = readUnsigned(
-                        raw_data, width, definition.byte_order);
-                    value = static_cast<float>(
-                                (raw & definition.raw_mask) >>
-                                definition.raw_shift) *
-                                definition.scale +
-                            definition.bias;
-                } else if (definition.kind == CanSignalKind::Linear) {
-                    const float raw = readRaw(raw_data, definition.raw_type,
-                                              definition.byte_order);
-                    value = raw * definition.scale + definition.bias;
-                } else {
-                    return false;
-                }
-                const bool plausible = std::isfinite(value) &&
-                                       value >= definition.minimum_native &&
-                                       value <= definition.maximum_native;
-                staged[signal_index] = {definition.signal, value, plausible};
-            }
-            bool committed = false;
-            for (std::size_t signal_index = 0U;
-                 signal_index < candidate.signal_count; ++signal_index) {
-                const StagedValue& item = staged[signal_index];
-                if (item.plausible) {
-                    state.set(item.signal, item.value, now_ms);
-                    committed = true;
-                } else {
-                    state.invalidate(item.signal);
-                }
-            }
-            return committed;
+            return decodeSignals(candidate.signals, candidate.signal_count,
+                                 frame.data, frame.dlc, state, now_ms);
         }
         return false;
     }
@@ -167,6 +72,118 @@ bool EcuCanDecoder::decode(const CanFrame& frame, VehicleState& state,
     return decoded;
 }
 
+bool EcuCanDecoder::decodeSignals(const CanSignalDefinition* signals,
+                                  std::size_t count, const uint8_t* data,
+                                  std::size_t length, VehicleState& state,
+                                  uint32_t now_ms) {
+    if (signals == nullptr || data == nullptr) return false;
+    // Structural problems (bad definition, short payload) reject the
+    // whole frame. A single implausible value only invalidates its
+    // own signal: one sensor fault must not blank co-packed channels
+    // such as oil pressure or coolant temperature.
+    struct StagedValue {
+        VehicleSignal signal;
+        float value;
+        bool plausible;
+    };
+    constexpr std::size_t kMaximumSignalsPerFrame = 24U;
+    if (count > kMaximumSignalsPerFrame) {
+        return false;
+    }
+    std::array<StagedValue, kMaximumSignalsPerFrame> staged{};
+    for (std::size_t signal_index = 0U;
+         signal_index < count; ++signal_index) {
+        const CanSignalDefinition& definition =
+            signals[signal_index];
+        const std::size_t width = rawWidth(definition.raw_type);
+        if (width == 0U || definition.byte_offset > length ||
+            width > static_cast<std::size_t>(
+                        length - definition.byte_offset)) {
+            return false;
+        }
+        const uint8_t* raw_data =
+            data + definition.byte_offset;
+        float value = 0.0f;
+        if (definition.kind == CanSignalKind::MaskedFlag) {
+            const std::size_t width_bits = width * 8U;
+            const uint32_t width_mask = width == sizeof(uint32_t)
+                ? UINT32_MAX
+                : (1U << width_bits) - 1U;
+            if (definition.raw_mask == 0U ||
+                (definition.raw_mask & ~width_mask) != 0U ||
+                definition.raw_shift >= width_bits ||
+                definition.active_values_mask == 0U) {
+                return false;
+            }
+            const uint32_t raw = readUnsigned(
+                raw_data, width, definition.byte_order);
+            const uint32_t extracted =
+                (raw & definition.raw_mask) >> definition.raw_shift;
+            if (extracted >= 64U) {
+                return false;
+            }
+            value = (definition.active_values_mask &
+                     (1ULL << extracted)) != 0U
+                ? 1.0f
+                : 0.0f;
+        } else if (definition.kind == CanSignalKind::Linear &&
+                   definition.raw_mask != 0U) {
+            // Bit field inside an unsigned field (e.g. 12-bit value
+            // starting at bit 4): (raw & mask) >> shift.
+            const std::size_t width_bits = width * 8U;
+            const uint32_t width_mask = width == sizeof(uint32_t)
+                ? UINT32_MAX
+                : (1U << width_bits) - 1U;
+            const bool is_unsigned =
+                definition.raw_type == RawType::Unsigned8 ||
+                definition.raw_type == RawType::Unsigned16 ||
+                definition.raw_type == RawType::Unsigned32;
+            if (!is_unsigned ||
+                (definition.raw_mask & ~width_mask) != 0U ||
+                definition.raw_shift >= width_bits) {
+                return false;
+            }
+            const uint32_t raw = readUnsigned(
+                raw_data, width, definition.byte_order);
+            value = static_cast<float>(
+                        (raw & definition.raw_mask) >>
+                        definition.raw_shift) *
+                        definition.scale +
+                    definition.bias;
+        } else if (definition.kind == CanSignalKind::Linear) {
+            const float raw = readRaw(raw_data, definition.raw_type,
+                                      definition.byte_order);
+            value = raw * definition.scale + definition.bias;
+        } else {
+            return false;
+        }
+        const bool plausible = std::isfinite(value) &&
+                               value >= definition.minimum_native &&
+                               value <= definition.maximum_native;
+        staged[signal_index] = {definition.signal, value, plausible};
+    }
+    bool committed = false;
+    for (std::size_t signal_index = 0U;
+         signal_index < count; ++signal_index) {
+        const StagedValue& item = staged[signal_index];
+        if (item.plausible) {
+            state.set(item.signal, item.value, now_ms);
+            committed = true;
+        } else {
+            state.invalidate(item.signal);
+        }
+    }
+    return committed;
+}
+
+bool EcuCanDecoder::decodePayload(const uint8_t* data, std::size_t length,
+                                  VehicleState& state, uint32_t now_ms) const {
+    if (profile_ == nullptr || profile_->uds == nullptr) return false;
+    const UdsPollSpec& uds = *profile_->uds;
+    return decodeSignals(uds.signals, uds.signal_count, data, length, state,
+                         now_ms);
+}
+
 void EcuCanDecoder::selectProfile(const CanProfile* profile) {
     profile_ = profile;
     definitions_ = nullptr;
@@ -183,6 +200,7 @@ std::size_t EcuCanDecoder::definitionCount() const {
         for (std::size_t i = 0U; i < profile_->frame_count; ++i) {
             result += profile_->frames[i].signal_count;
         }
+        if (profile_->uds != nullptr) result += profile_->uds->signal_count;
         return result;
     }
     return count_;
@@ -198,6 +216,13 @@ uint32_t EcuCanDecoder::timeoutFor(VehicleSignal signal) const {
                  signal_index < frame.signal_count; ++signal_index) {
                 if (frame.signals[signal_index].signal == signal) {
                     timeout_ms = frame.signals[signal_index].timeout_ms;
+                }
+            }
+        }
+        if (profile_->uds != nullptr) {
+            for (std::size_t i = 0U; i < profile_->uds->signal_count; ++i) {
+                if (profile_->uds->signals[i].signal == signal) {
+                    timeout_ms = profile_->uds->signals[i].timeout_ms;
                 }
             }
         }

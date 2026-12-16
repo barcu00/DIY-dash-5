@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "can/can_frame.h"
+#include "can/can_sender.h"
 
 struct CanHealth {
     uint32_t dropped_frames = 0U;  // rx_missed + rx_overrun since begin()
@@ -10,14 +11,16 @@ struct CanHealth {
     bool error_passive = false;
 };
 
-class CanDriver {
+class CanDriver : public CanSender {
 public:
     ~CanDriver();
 
     // acknowledge=false: listen-only. true: normal mode, the controller ACKs
-    // frames (still no transmission: the TX queue is disabled).
-    bool begin(uint32_t bitrate, bool acknowledge = false);
+    // frames. transmit=true also enables the TX queue (normal mode) for
+    // diagnostic polling; otherwise nothing is ever sent.
+    bool begin(uint32_t bitrate, bool acknowledge = false, bool transmit = false);
     bool poll(CanFrame& frame);
+    bool send(const CanFrame& frame) override;
     void stop();
 
     bool running() const;
@@ -29,6 +32,7 @@ public:
 
 private:
     bool running_ = false;
+    bool transmit_ = false;
     uint32_t bitrate_ = 0U;
     uint32_t received_frames_ = 0U;
     uint32_t rejected_frames_ = 0U;

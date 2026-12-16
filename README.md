@@ -327,6 +327,8 @@ flags show `UNAVAILABLE` and never retain the active color.
 | PSA Citroën C2 VTS engine | Experimental | 500 kbit/s | HS.IS `0x208` and `0x488`; RPM, TPS, CLT, oil and intake temperature |
 | BMW F30 Petrol | Experimental | 500 kbit/s | F-series PT-CAN `0x0D9`, `0x0F3`, `0x1A1`, `0x281`, `0x3F9`, `0x3FB`; tap behind the gateway, not OBD |
 | BMW F30 Diesel | Experimental | 500 kbit/s | Same frames as F30 Petrol, RPM limited to 6000 |
+| BMW Diesel OBD DDE7 | Experimental | 500 kbit/s | **Transmits.** UDS polling through the OBD socket (N47/N57/B47): RPM, MAP, boost target, baro, IAT, EGT, rail pressure, pedal, MAF, speed, coolant |
+| BMW N55 OBD MEVD17 | Experimental | 500 kbit/s | **Transmits.** UDS polling through the OBD socket: RPM, IAT, MAP, lambda, baro, boost target, EGT, fuel pressure, pedal, gear, ignition, MAF, speed, throttle |
 
 The BMW profile is stock and passive. It does not require an OLM or K-line
 patch and does not use a custom `0x33C` stream. The PSA profile uses engine CAN

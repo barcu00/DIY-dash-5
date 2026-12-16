@@ -16,6 +16,8 @@ public:
     void setCanTimeout(uint32_t timeout_ms);
     void setCanInitialized(bool initialized, uint32_t now_ms);
     bool accept(const CanFrame& frame, uint32_t now_ms);
+    // A reassembled diagnostic (UDS) poll answer for the selected profile.
+    bool acceptPayload(const uint8_t* data, std::size_t length, uint32_t now_ms);
     void update(uint32_t now_ms);
 
     const VehicleState& state() const;

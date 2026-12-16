@@ -84,7 +84,23 @@ void App::loop() {
     for (uint16_t drained = 0U;
          drained < DashboardConfig::kCanDrainPerLoop && can_.poll(frame);
          ++drained) {
+        if (uds_.accept(frame, now)) {
+            const uint8_t* data = nullptr;
+            std::size_t length = 0U;
+            if (uds_.takeData(data, length)) telemetry_.acceptPayload(data, length, now);
+            continue;
+        }
         telemetry_.accept(frame, now);
+    }
+    uds_.service(now);
+    if (uds_.status().state != uds_reported_) {
+        uds_reported_ = uds_.status().state;
+        static const char* const kNames[] = {"off", "session", "clear", "define", "polling", "retry"};
+        Serial.printf("[DIY Dash] ECU polling: %s (answers %u, failures %u, NRC 0x%02X)\n",
+                      kNames[static_cast<uint8_t>(uds_reported_)],
+                      static_cast<unsigned>(uds_.status().responses),
+                      static_cast<unsigned>(uds_.status().failures),
+                      static_cast<unsigned>(uds_.status().last_negative));
     }
     racechrono_runtime_.service(now);
     telemetry_.update(now);
@@ -382,21 +398,26 @@ void App::serviceOdometer(uint32_t now_ms) {
 void App::applyRuntimeConfig(uint32_t now_ms, bool configure_engine) {
     racechrono_runtime_.setEnabled(config_.racechrono.enabled, now_ms);
     if (!configure_engine) return;
+    uds_.select(nullptr, nullptr, now_ms);
     can_.stop();
-    telemetry_.selectProfile(
-        CanProfileRegistry::find(config_.can.profile_id.data()), now_ms);
+    const CanProfile* selected = CanProfileRegistry::find(config_.can.profile_id.data());
+    // Diagnostic polling profiles must transmit (normal mode, TX queue).
+    const UdsPollSpec* uds = selected != nullptr ? selected->uds : nullptr;
+    telemetry_.selectProfile(selected, now_ms);
     telemetry_.setCanTimeout(config_.can.timeout_ms);
     telemetry_.selectSource(config_.data_source, now_ms);
     const bool can_ready = config_.data_source == DataSource::Can
-                               ? can_.begin(config_.can.bitrate, config_.can_ack)
+                               ? can_.begin(config_.can.bitrate, config_.can_ack,
+                                            uds != nullptr)
                                : false;
+    if (can_ready && uds != nullptr) uds_.select(uds, &can_, now_ms);
     telemetry_.setCanInitialized(can_ready, now_ms);
     const CanProfile* profile = decoder_.profile();
     ui_.setDataContext(config_.data_source, profile);
     Serial.printf("[DIY Dash] Source: %s; profile: %s; CAN %s: %s; %u bit/s\n",
                   config_.data_source == DataSource::Can ? "CAN" : "DEMO",
                   profile == nullptr ? "none" : profile->id,
-                  config_.can_ack ? "ACK" : "listen-only",
+                  uds != nullptr ? "ECU polling" : config_.can_ack ? "ACK" : "listen-only",
                   can_ready ? "READY" : "INACTIVE",
                   static_cast<unsigned>(config_.can.bitrate));
 }
@@ -414,6 +435,10 @@ UiRuntimeStatus App::runtimeStatus(uint32_t now_ms) const {
     status.can_dropped_frames = health.dropped_frames;
     status.can_bus_errors = health.bus_errors;
     status.can_error_passive = health.error_passive;
+    status.can_mode = uds_.active() ? "ECU polling"
+                      : config_.can_ack ? "ACK" : "receive-only";
+    status.ecu_answers = uds_.status().responses;
+    status.ecu_failures = uds_.status().failures;
     status.racechrono_connection = racechrono_runtime_.state();
     status.racechrono = racechrono_runtime_.status(now_ms);
     return status;

@@ -609,15 +609,22 @@ void Ui::update(const CompositeTelemetryView& state,
                 static_cast<unsigned>(diagnostics.psram_total / 1024U));
         } else if (settings_flow_.category() == SettingsCategory::DataCan) {
             std::snprintf(buffer, sizeof(buffer),
-                "CAN: %s  |  receive-only\nRX: %u  |  rejected: %u  |  mappings: %u\n"
+                "CAN: %s  |  %s\nRX: %u  |  rejected: %u  |  mappings: %u\n"
                 "Dropped: %u  |  bus errors: %u%s",
-                canStatusText(status.can_status),
+                canStatusText(status.can_status), status.can_mode,
                 static_cast<unsigned>(status.received_frames),
                 static_cast<unsigned>(status.rejected_frames),
                 static_cast<unsigned>(status.decoder_mappings),
                 static_cast<unsigned>(status.can_dropped_frames),
                 static_cast<unsigned>(status.can_bus_errors),
                 status.can_error_passive ? "  |  ERROR PASSIVE" : "");
+            if (std::strcmp(status.can_mode, "ECU polling") == 0) {
+                const std::size_t used = std::strlen(buffer);
+                std::snprintf(buffer + used, sizeof(buffer) - used,
+                              "\nECU answers: %u  |  failures: %u",
+                              static_cast<unsigned>(status.ecu_answers),
+                              static_cast<unsigned>(status.ecu_failures));
+            }
         } else if (settings_flow_.category() == SettingsCategory::System) {
             std::snprintf(buffer, sizeof(buffer),
                 "Uptime: %u s\nFree heap: %u KiB\nPSRAM total: %u KiB\nUI updates: %u",

@@ -16,9 +16,11 @@ void test_registry_contains_all_source_audited_profiles() {
         "psa_c2_vts_engine_experimental",
         "bmw_f30_petrol_experimental",
         "bmw_f30_diesel_experimental",
+        "bmw_dde7_obd_experimental",
+        "bmw_n55_obd_experimental",
     };
 
-    TEST_ASSERT_EQUAL_UINT32(10U, CanProfileRegistry::count());
+    TEST_ASSERT_EQUAL_UINT32(12U, CanProfileRegistry::count());
     for (const char* id : ids) {
         const CanProfile* profile = CanProfileRegistry::find(id);
         TEST_ASSERT_NOT_NULL(profile);
@@ -26,7 +28,7 @@ void test_registry_contains_all_source_audited_profiles() {
         TEST_ASSERT_NOT_NULL(profile->name);
         TEST_ASSERT_NOT_NULL(profile->source_url);
         TEST_ASSERT_NOT_NULL(profile->source_revision);
-        TEST_ASSERT_TRUE(profile->frame_count > 0U);
+        TEST_ASSERT_TRUE(profile->frame_count > 0U || profile->uds != nullptr);
     }
     TEST_ASSERT_NULL(CanProfileRegistry::find("none"));
     TEST_ASSERT_NULL(CanProfileRegistry::find("unknown-profile"));

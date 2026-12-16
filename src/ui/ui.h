@@ -37,6 +37,9 @@ struct UiRuntimeStatus {
     uint32_t can_dropped_frames = 0U;   // RX FIFO overrun + queue full
     uint32_t can_bus_errors = 0U;
     bool can_error_passive = false;
+    const char* can_mode = "receive-only";  // "receive-only", "ACK", "ECU polling"
+    uint32_t ecu_answers = 0U;    // ECU polling: decoded answers
+    uint32_t ecu_failures = 0U;   // ECU polling: timeouts / rejections
     RaceChronoConnectionState racechrono_connection =
         RaceChronoConnectionState::Disabled;
     RaceChronoRuntimeStatus racechrono{};

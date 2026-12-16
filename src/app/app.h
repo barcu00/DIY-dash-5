@@ -5,6 +5,7 @@
 #include "can/can_driver.h"
 #include "config/dashboard_config.h"
 #include "ecu/ecu_can_decoder.h"
+#include "ecu/uds_poller.h"
 #include "telemetry/telemetry_manager.h"
 #include "ui/ui.h"
 #include "ui/frame_scheduler.h"
@@ -50,6 +51,8 @@ private:
     BoardDisplay board_;
     CanDriver can_;
     EcuCanDecoder decoder_{nullptr, 0U};
+    UdsPoller uds_;
+    UdsPollState uds_reported_ = UdsPollState::Disabled;
     TelemetryManager telemetry_{decoder_, DashboardConfig::kCanTimeoutMs};
     RaceChronoBleTransport racechrono_transport_{};
     RaceChronoRuntime racechrono_runtime_{racechrono_transport_};

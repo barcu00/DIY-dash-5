@@ -16,6 +16,8 @@ CAN frames.
 | `psa_c2_vts_engine_experimental` | experimental | 500 kbit/s | [PSA-RE](https://github.com/prototux/PSA-RE/tree/74294e99bd8f4decbfcdceabb11c7413dd977f4d/buses/AEE2004.full/HS.IS), with [archived cross-reference](https://github.com/prototux/PSA-CAN-RE-old/tree/d09c912bf6c53b9f24a6963358a75b447f40abc5) |
 | `bmw_f30_petrol_experimental` | experimental | 500 kbit/s | [Gauge.S F-series BN2020](https://github.com/handmade0octopus/gauge.s-sorek.uk/blob/8b4dd1682fc6373f30874cedd91eb60955afa0e3/definitions/1-Chassis/F-series-BN2020.json) (MIT), cross-checked with [f-tap PT-CAN decoder](https://github.com/dcase808/f-tap/blob/90aa487ce4fd8b99fc7b2eb6f5f6adbb24f1e053/can/ptcan.go) (RACELOGIC F22 mapping) |
 | `bmw_f30_diesel_experimental` | experimental | 500 kbit/s | same sources; same chassis frames, RPM plausibility limited to 6000 rpm |
+| `bmw_dde7_obd_experimental` | experimental | 500 kbit/s | [Gauge.S EDC17-DDE7](https://github.com/handmade0octopus/gauge.s-sorek.uk/blob/8b4dd1682fc6373f30874cedd91eb60955afa0e3/definitions/2-CAN-2007-up/EDC17-DDE7.json) (MIT), UDS DIDs from EDIABAS d70bx7a0 |
+| `bmw_n55_obd_experimental` | experimental | 500 kbit/s | [Gauge.S MEVD17.2 X35i](https://github.com/handmade0octopus/gauge.s-sorek.uk/blob/8b4dd1682fc6373f30874cedd91eb60955afa0e3/definitions/2-CAN-2007-up/mevd17.2-X35i-M2.json) (MIT), UDS DIDs from EDIABAS mevd172y |
 
 Gauge.S standalone definitions at revision
 [`594208bf648dfd115fbfd639e5b7718451dffad5`](https://github.com/handmade0octopus/gauge.s-sorek.uk/tree/594208bf648dfd115fbfd639e5b7718451dffad5/definitions/2-Standalone)
@@ -44,7 +46,16 @@ were used only to compare translations.
   and shift. The PT-CAN is not on the OBD socket; it must be tapped behind the
   gateway. Wheel speeds `0x254` are omitted because the two sources disagree
   on their scaling. ECU diagnostic (UDS) data such as boost or EGT is not
-  implemented: it needs active polling.
+  read by the separate OBD profiles below.
+- BMW OBD (DDE7, N55): active UDS polling, the only profiles that transmit.
+  ISO-TP with BMW extended addressing: requests on `0x6F1` with first byte
+  `0x12`, answers on `0x612` with first byte `0xF1`; padding `0xFF`. Sequence
+  `10 03` (extended session), `2C 03 <dyn>` (clear, a negative answer is
+  ignored), `2C 01 <dyn>` with one record per DID (`DID, 01, length`), then
+  `22 <dyn>` every 20 ms. The answer data is decoded big-endian at fixed
+  offsets (records concatenated). Dynamic DID `0xF303` on DDE7, `0xF300` on
+  MEVD17.2. No answer for 1 s restarts the sequence after 1 s; after five
+  failures in a row it retries every 10 s (car asleep or not connected).
 
 ## Selectable and mapped parameters
 

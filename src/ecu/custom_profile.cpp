@@ -132,7 +132,8 @@ std::size_t copyProfileToCustom(const CanProfile& source, CustomCanProfile& targ
     target = CustomCanProfile{};
     std::snprintf(target.name.data(), target.name.size(), "%s", source.name);
     target.bitrate = source.default_bitrate;
-    std::size_t skipped = 0U;
+    // Diagnostic (UDS) polling is not expressible in CUSTOM.
+    std::size_t skipped = source.uds != nullptr ? source.uds->signal_count : 0U;
     for (std::size_t f = 0U; f < source.frame_count; ++f) {
         const CanFrameDefinition& frame = source.frames[f];
         if (frame.discriminator_mask != 0U) {  // multiplexed: not expressible

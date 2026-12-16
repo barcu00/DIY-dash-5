@@ -70,6 +70,19 @@ bool TelemetryManager::accept(const CanFrame& frame, uint32_t now_ms) {
     return true;
 }
 
+bool TelemetryManager::acceptPayload(const uint8_t* data, std::size_t length,
+                                     uint32_t now_ms) {
+    if (selected_source_ != DataSource::Can || !can_initialized_ ||
+        !decoder_.decodePayload(data, length, can_state_, now_ms)) {
+        return false;
+    }
+    has_valid_frame_ = true;
+    last_valid_frame_ms_ = now_ms;
+    can_status_ = CanStatus::Online;
+    demo_active_ = false;
+    return true;
+}
+
 void TelemetryManager::update(uint32_t now_ms) {
     if (selected_source_ == DataSource::Demo) {
         demo_active_ = true;
