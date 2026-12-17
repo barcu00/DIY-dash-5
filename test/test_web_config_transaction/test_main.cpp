@@ -27,9 +27,10 @@ public:
         has_logging = false;
         return rollback_ok;
     }
-    bool saveConfig(const AppConfig&) override {
+    bool saveConfig(const AppConfig& value) override {
         ++config_writes;
-        return config_ok;
+        config = value;
+        return config_writes == 1U ? config_ok : rollback_ok;
     }
 
     bool custom_ok = true;
@@ -45,6 +46,7 @@ public:
     unsigned config_writes = 0U;
     CustomCanProfile custom{};
     LogSettings logging{};
+    AppConfig config{};
 };
 }
 
@@ -80,6 +82,7 @@ void test_config_failure_restores_previous_logging_and_custom() {
     previous.custom.name[0] = 'O';
     previous.has_logging = true;
     previous.logging.auto_start = false;
+    previous.config.brightness_percent = 77U;
 
     const WebConfigTransactionResult result = commitWebConfigTransaction(
         store, candidate, next_logging, &next_custom, previous);
@@ -88,9 +91,11 @@ void test_config_failure_restores_previous_logging_and_custom() {
     TEST_ASSERT_TRUE(result.rollback_complete);
     TEST_ASSERT_EQUAL_UINT(2U, store.custom_writes);
     TEST_ASSERT_EQUAL_UINT(2U, store.logging_writes);
+    TEST_ASSERT_EQUAL_UINT(2U, store.config_writes);
     TEST_ASSERT_TRUE(store.has_custom);
     TEST_ASSERT_EQUAL_CHAR('O', store.custom.name[0]);
     TEST_ASSERT_FALSE(store.logging.auto_start);
+    TEST_ASSERT_EQUAL_UINT8(77U, store.config.brightness_percent);
 }
 
 void test_failure_removes_new_records_when_no_previous_record_existed() {

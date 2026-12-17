@@ -9,6 +9,7 @@ public:
     // Fills `settings` and returns true when a valid record exists.
     bool load(LogSettings& settings);
     bool save(const LogSettings& settings);
+    bool erase();
 
     static constexpr const char* kNamespace = "logging";
     static constexpr const char* kKey = "settings";

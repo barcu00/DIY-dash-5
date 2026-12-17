@@ -7,6 +7,7 @@ class NvsCustomProfileStore {
 public:
     bool load(CustomCanProfile& profile);
     bool save(const CustomCanProfile& profile);
+    bool erase();
 
     static constexpr const char* kNamespace = "canprof";
     static constexpr const char* kKey = "custom";

@@ -32,3 +32,12 @@ bool NvsCustomProfileStore::save(const CustomCanProfile& profile) {
     if (!ok) Serial.println("[CAN] custom profile write failed");
     return ok;
 }
+
+bool NvsCustomProfileStore::erase() {
+    if (!ensureNvsPartition(NvsConfigBackend::kPartition)) return false;
+    Preferences preferences;
+    if (!preferences.begin(kNamespace, false, NvsConfigBackend::kPartition)) return false;
+    const bool ok = preferences.remove(kKey) || preferences.getBytesLength(kKey) == 0U;
+    preferences.end();
+    return ok;
+}

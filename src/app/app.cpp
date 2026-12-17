@@ -7,12 +7,39 @@
 #include "odometer/distance_source.h"
 #include "settings/nvs_custom_profile_store.h"
 #include "settings/nvs_log_settings_store.h"
+#include "settings/web_config_transaction.h"
 #include "storage/sd_log_sink.h"
 #include "storage/splash_image.h"
 
 #include <cstdio>
 #if defined(DIY_DASH_WIFI)
 #include "net/config_portal.h"
+#endif
+
+#if defined(DIY_DASH_WIFI)
+namespace {
+class AppWebConfigStore final : public WebConfigTransactionStore {
+public:
+    AppWebConfigStore(ConfigRepository& repository, AppConfig& runtime)
+        : repository_(repository), runtime_(runtime) {}
+
+    bool saveCustom(const CustomCanProfile& value) override {
+        return NvsCustomProfileStore{}.save(value);
+    }
+    bool eraseCustom() override { return NvsCustomProfileStore{}.erase(); }
+    bool saveLogging(const LogSettings& value) override {
+        return NvsLogSettingsStore{}.save(value);
+    }
+    bool eraseLogging() override { return NvsLogSettingsStore{}.erase(); }
+    bool saveConfig(const AppConfig& value) override {
+        return repository_.saveCandidate(value, runtime_);
+    }
+
+private:
+    ConfigRepository& repository_;
+    AppConfig& runtime_;
+};
+}  // namespace
 #endif
 
 bool App::begin() {
@@ -302,19 +329,44 @@ void App::applyWebChange(uint32_t now_ms) {
     const CustomCanProfile* custom = nullptr;
     const AppConfig* candidate = portal_->takeChange(logging, custom);
     if (candidate == nullptr) return;
-    // A CUSTOM profile goes first so that a configuration selecting it
-    // finds it in the registry.
-    bool saved = custom == nullptr || applyCustomProfile(*custom, now_ms);
-    saved = saved && config_repository_.saveCandidate(*candidate, config_);
+    WebConfigRollbackState previous{};
+    previous.config = config_;
+    previous.has_logging = NvsLogSettingsStore{}.load(previous.logging);
+    previous.has_custom = NvsCustomProfileStore{}.load(previous.custom);
+
+    // Build the decoder view before touching NVS. It becomes visible only
+    // after all three records have been persisted successfully.
+    CustomProfileRuntime* next_custom = nullptr;
+    bool ready = true;
+    if (custom != nullptr) {
+        next_custom = createLarge<CustomProfileRuntime>();
+        ready = custom_profile_ != nullptr && next_custom != nullptr &&
+                validateCustomProfile(*custom, nullptr, 0U) && next_custom->build(*custom);
+    }
+    AppWebConfigStore store(config_repository_, config_);
+    const WebConfigTransactionResult transaction = ready
+        ? commitWebConfigTransaction(store, *candidate, logging, custom, previous)
+        : WebConfigTransactionResult{};
+    const bool saved = transaction.saved;
     if (saved) {
+        if (custom != nullptr) {
+            *custom_profile_ = *custom;
+            CanProfileRegistry::setCustom(&next_custom->profile());
+            destroyLarge(custom_runtime_);
+            custom_runtime_ = next_custom;
+            next_custom = nullptr;
+        }
         applyRuntimeConfig(now_ms, true);
         racechrono_runtime_.setEnabled(false, now_ms);  // BLE stays off in CONFIG
         if (logger_ != nullptr) {
             logger_->setSettings(logging);
-            if (logger_->takeSettingsChanged()) NvsLogSettingsStore{}.save(logger_->settings());
+            (void)logger_->takeSettingsChanged();  // already persisted by the transaction
         }
         web_config_changed_ = true;
     }
+    destroyLarge(next_custom);
+    if (!transaction.rollback_complete)
+        Serial.println("[WIFI] CRITICAL: settings rollback incomplete");
     racechrono_runtime_.setEnabled(false, now_ms);  // BLE stays off in CONFIG
     portal_->completeChange(saved);
     portal_->setSnapshot(config_, logger_ != nullptr ? logger_->settings() : LogSettings{},
