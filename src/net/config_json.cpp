@@ -134,6 +134,13 @@ void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDo
     can["bitrate"] = config.can.bitrate;
     can["timeout"] = config.can.timeout_ms;
     can["ack"] = config.can_ack;
+    can["offset"] = config.mapping.offset;
+    JsonArray rules = can["rules"].to<JsonArray>();
+    for (unsigned i = 0; i < config.mapping.count && i < CanIdMapping::Capacity; ++i) {
+        JsonObject rule = rules.add<JsonObject>();
+        rule["source"] = config.mapping.rules[i].source;
+        rule["target"] = config.mapping.rules[i].target;
+    }
     JsonObject shift = document["shift"].to<JsonObject>();
     shift["start"] = config.shift.start_rpm;
     shift["red"] = config.shift.red_rpm;
@@ -196,12 +203,32 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
             if (std::strcmp(id, "none") != 0 && std::strcmp(id, CustomCanProfile::kId) != 0 &&
                 CanProfileRegistry::find(id) == nullptr)
                 return fail(error, capacity, "Unknown CAN profile");
+            if (std::strcmp(config.can.profile_id.data(), id) != 0 || schema < 14U)
+                config.mapping = {};
             config.can.profile_id.fill('\0');
             std::strncpy(config.can.profile_id.data(), id, config.can.profile_id.size() - 1U);
         }
         readNumber(can["bitrate"], config.can.bitrate);
         readNumber(can["timeout"], config.can.timeout_ms);
         readBool(can["ack"], config.can_ack);
+        if (!can["offset"].isNull()) {
+            if (!can["offset"].is<int32_t>()) return fail(error, capacity, "Invalid CAN offset");
+            config.mapping.offset = can["offset"].as<int32_t>();
+        }
+        if (!can["rules"].isNull()) {
+            if (!can["rules"].is<JsonArrayConst>() || can["rules"].size() > CanIdMapping::Capacity)
+                return fail(error, capacity, "Expected up to 16 CAN rules");
+            config.mapping.count = 0;
+            for (JsonVariantConst r : can["rules"].as<JsonArrayConst>()) {
+                if (!r["source"].is<uint32_t>() || !r["target"].is<uint32_t>())
+                    return fail(error, capacity, "Invalid CAN rule");
+                config.mapping.rules[config.mapping.count++] =
+                    {r["source"].as<uint32_t>(), r["target"].as<uint32_t>()};
+            }
+        }
+        const auto* profile = CanProfileRegistry::find(config.can.profile_id.data());
+        if (!config.mapping.valid(profile == CanProfileRegistry::custom() ? nullptr : profile))
+            return fail(error, capacity, "Invalid CAN mapping: check profile, range and duplicate IDs");
     }
     JsonVariantConst shift = source["shift"];
     if (shift.is<JsonObjectConst>()) {
@@ -338,6 +365,12 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
         entry["verification"] = item->verification == CanProfileVerification::Verified
                                       ? "verified" : "experimental";
         entry["transmits"] = item->uds != nullptr;
+        if (!item->uds && item != CanProfileRegistry::custom()) {
+            entry["base"] = item->base_id;
+            JsonArray ids = entry["frames"].to<JsonArray>();
+            for (size_t j = 0; j < item->frame_count; ++j)
+                ids.add(CanIdMapping::key(item->frames[j]));
+        }
         entry["protocol"] = item->protocol_version != nullptr ? item->protocol_version : "";
         entry["note"] = item->provenance_note != nullptr ? item->provenance_note : "";
     }

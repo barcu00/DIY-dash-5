@@ -127,6 +127,9 @@ private:
     void scheduleLoggingRender(uint8_t view);
     static void loggingRenderAsync(void* data);
     static void loggingEvent(lv_event_t* event);
+    void createCanMapping(lv_obj_t* panel);
+    static void mappingEvent(lv_event_t* event);
+    size_t mapping_index_ = 0;
     void createCustomProfileSettings(lv_obj_t* panel);
     void destroyCustomProfilePage();
     void renderCustomList();

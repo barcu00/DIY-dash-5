@@ -11,6 +11,7 @@ class TelemetryManager {
 public:
     TelemetryManager(EcuCanDecoder& decoder, uint32_t can_timeout_ms);
 
+    void setMapping(const CanIdMapping& m) { decoder_.setMapping(m); }
     void selectProfile(const CanProfile* profile, uint32_t now_ms);
     void selectSource(DataSource source, uint32_t now_ms);
     void setCanTimeout(uint32_t timeout_ms);

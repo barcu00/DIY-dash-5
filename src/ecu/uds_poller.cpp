@@ -14,7 +14,10 @@ bool due(uint32_t now_ms, uint32_t at_ms) {
 
 void UdsPoller::select(const UdsPollSpec* spec, CanSender* sender,
                        uint32_t now_ms) {
-    spec_ = spec;
+    record_ = 0U;
+    spec_ = spec && spec->individual_reads &&
+            (!spec->records || !spec->record_count || spec->record_count != spec->signal_count)
+            ? nullptr : spec;
     sender_ = sender;
     status_ = UdsPollStatus{};
     consecutive_failures_ = 0U;
@@ -123,6 +126,11 @@ void UdsPoller::startRequest(UdsPollState state, uint32_t now_ms) {
             break;
         case UdsPollState::Polling:
             message[0] = 0x22U; message[1] = hi; message[2] = lo; length = 3U;
+            if (spec_->individual_reads) {
+                const auto did = spec_->records[record_].did;
+                message[1] = static_cast<uint8_t>(did >> 8);
+                message[2] = static_cast<uint8_t>(did);
+            }
             break;
         default:
             return;
@@ -136,6 +144,7 @@ void UdsPoller::startRequest(UdsPollState state, uint32_t now_ms) {
 }
 
 void UdsPoller::fail(uint32_t now_ms) {
+    if (spec_->individual_reads) record_ = (record_ + 1U) % spec_->record_count;
     ++status_.failures;
     ++consecutive_failures_;
     awaiting_ = tx_active_ = rx_active_ = false;
@@ -148,7 +157,7 @@ void UdsPoller::service(uint32_t now_ms) {
     if (!active()) return;
     if (tx_active_) sendConsecutive(now_ms);
     if (status_.state == UdsPollState::Backoff) {
-        if (due(now_ms, deadline_ms_)) startRequest(UdsPollState::Session, now_ms);
+        if (due(now_ms, deadline_ms_)) startRequest(spec_->individual_reads ? UdsPollState::Polling : UdsPollState::Session, now_ms);
         return;
     }
     if (awaiting_) {
@@ -237,12 +246,18 @@ void UdsPoller::handleMessage(const uint8_t* message, std::size_t length,
                               uint32_t now_ms) {
     if (!awaiting_ || length == 0U) return;
     if (message[0] == kNegative) {
-        if (length < 3U) return;
+        if (length < 3U || (spec_->individual_reads && message[1] != 0x22U)) return;
         if (message[2] == kResponsePending) {
             deadline_ms_ = now_ms + kPendingTimeoutMs;
             return;
         }
         status_.last_negative = message[2];
+        if (spec_->individual_reads && message[2] == 0x31U) {
+            awaiting_ = false;
+            ++status_.failures;
+            record_ = (record_ + 1U) % spec_->record_count;
+            return;
+        }
         if (status_.state == UdsPollState::ClearDid) {
             // Nothing to clear (first start): define anyway.
             startRequest(UdsPollState::DefineDid, now_ms);
@@ -269,6 +284,19 @@ void UdsPoller::handleMessage(const uint8_t* message, std::size_t length,
             next_poll_ms_ = now_ms;
             return;
         case UdsPollState::Polling: {
+            if (spec_->individual_reads) {
+                const auto& r = spec_->records[record_];
+                if (length < 3U || message[0] != 0x62U ||
+                    (uint16_t(message[1]) << 8 | message[2]) != r.did) return;
+                if (length != 3U + r.length) { fail(now_ms); return; }
+                awaiting_ = false;
+                consecutive_failures_ = 0U;
+                ++status_.responses;
+                data_ = message + 1;
+                data_length_ = length - 1U;
+                record_ = (record_ + 1U) % spec_->record_count;
+                return;
+            }
             if (message[0] != 0x62U || length < 3U || message[1] != hi || message[2] != lo)
                 return;
             awaiting_ = false;

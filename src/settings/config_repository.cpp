@@ -708,10 +708,12 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     std::unique_ptr<AppConfig> candidate_storage(new (std::nothrow) AppConfig{});
     // Schema 13 only fills padding of schema 12 (can_ack), so both have the
     // same stored size and are told apart by their version.
-    if (!candidate_storage || stored_size != sizeof(AppConfig) ||
-        !backend_.read(candidate_storage.get(), sizeof(AppConfig)) ||
-        (candidate_storage->schema_version != AppConfig::kSchemaVersion &&
-         candidate_storage->schema_version != 12U)) {
+    const bool legacy = stored_size == offsetof(AppConfig, mapping);
+    if (!candidate_storage || (!legacy && stored_size != sizeof(AppConfig)) ||
+        !backend_.read(candidate_storage.get(), stored_size) ||
+        (legacy ? (candidate_storage->schema_version != 12U &&
+                   candidate_storage->schema_version != 13U)
+                : candidate_storage->schema_version != AppConfig::kSchemaVersion)) {
         AppConfig::setDefaults(config);
         return LoadResult::DefaultsUsed;
     }
@@ -720,8 +722,8 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     if (from_v12) {
         // The byte was padding in schema 12: never trust its content.
         candidate.can_ack = false;
-        candidate.schema_version = AppConfig::kSchemaVersion;
     }
+    candidate.schema_version = AppConfig::kSchemaVersion;
 
     const bool normalized = normalizeLegacyShiftRange(candidate.shift);
     if (!candidate.validate().valid) {
@@ -730,10 +732,10 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     }
 
     config = candidate;
-    if (normalized || from_v12) {
+    if (normalized || legacy) {
         if (!backend_.write(&config, sizeof(config)))
             return LoadResult::MigrationWriteFailed;
-        return from_v12 ? LoadResult::Migrated : LoadResult::Loaded;
+        return legacy ? LoadResult::Migrated : LoadResult::Loaded;
     }
     return LoadResult::Loaded;
 }

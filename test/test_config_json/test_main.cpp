@@ -15,6 +15,10 @@ void test_round_trip_keeps_every_bank_and_setting() {
     config.units.pressure = PressureUnit::Psi;
     config.dash_layout = DashboardLayout::AnalogTwin;
     config.can_ack = true;
+    std::strcpy(config.can.profile_id.data(), "ecumaster_emu_black");
+    config.mapping.offset = -256;
+    config.mapping.count = 1;
+    config.mapping.rules[0] = {0x600, CanIdMapping::Disabled};
     layoutTiles(config, PageId::Track, DashboardLayout::Endurance)[3].parameter = ParameterId::Egt1;
     layoutTiles(config, PageId::Dash, DashboardLayout::OemSport)[1].warning = {true, WarningDirection::Below, 2.5f, 0.2f, 300U};
     LogSettings logging;
@@ -30,6 +34,8 @@ void test_round_trip_keeps_every_bank_and_setting() {
     char error[64] = "";
     TEST_ASSERT_TRUE(readConfigJson(document.as<JsonVariantConst>(), loaded, loaded_logging, error, sizeof(error)));
     TEST_ASSERT_TRUE(loaded.validate().valid);
+    TEST_ASSERT_EQUAL_INT(-256, loaded.mapping.offset);
+    TEST_ASSERT_EQUAL_UINT32(CanIdMapping::Disabled, loaded.mapping.rules[0].target);
     TEST_ASSERT_EQUAL(PressureUnit::Psi, loaded.units.pressure);
     TEST_ASSERT_EQUAL(DashboardLayout::AnalogTwin, loaded.dash_layout);
     TEST_ASSERT_TRUE(loaded.can_ack);

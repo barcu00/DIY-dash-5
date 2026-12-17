@@ -39,7 +39,7 @@ public:
     // Returns true when the frame is an ECU diagnostic answer (consumed).
     bool accept(const CanFrame& frame, uint32_t now_ms);
     void service(uint32_t now_ms);
-    // A decoded poll answer: data after "62 <dyn did>", valid until the next
+    // A decoded poll answer: data after "62 <dyn did>" (individual reads retain the DID), valid until the next
     // accept()/service() call.
     bool takeData(const uint8_t*& data, std::size_t& length);
 
@@ -59,6 +59,7 @@ private:
     const UdsPollSpec* spec_ = nullptr;
     CanSender* sender_ = nullptr;
     UdsPollStatus status_{};
+    std::size_t record_ = 0U;
     uint32_t deadline_ms_ = 0U;      // response timeout / backoff end
     uint32_t next_poll_ms_ = 0U;
     bool awaiting_ = false;          // request out, answer pending

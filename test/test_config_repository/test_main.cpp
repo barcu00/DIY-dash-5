@@ -1128,7 +1128,7 @@ void test_schema_v12_migration_keeps_settings_and_turns_can_ack_off() {
     old.dash_layout = DashboardLayout::Endurance;
     old.can_ack = true;  // stands for whatever the padding byte held
     static MemoryBackend backend;
-    TEST_ASSERT_TRUE(backend.write(&old, sizeof(old)));
+    TEST_ASSERT_TRUE(backend.write(&old, offsetof(AppConfig, mapping)));
     ConfigRepository repository(backend);
     static AppConfig loaded{};
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LoadResult::Migrated),
@@ -1142,6 +1142,21 @@ void test_schema_v12_migration_keeps_settings_and_turns_can_ack_off() {
     static AppConfig reloaded{};
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LoadResult::Loaded),
                             static_cast<uint8_t>(repository.load(reloaded)));
+}
+
+void test_schema13_migration_preserves_ack() {
+    static AppConfig old;
+    AppConfig::setDefaults(old);
+    old.schema_version = 13;
+    old.can_ack = true;
+    static MemoryBackend backend;
+    TEST_ASSERT_TRUE(backend.write(&old, offsetof(AppConfig, mapping)));
+    ConfigRepository repo(backend);
+    static AppConfig loaded;
+    TEST_ASSERT_TRUE(repo.load(loaded) == LoadResult::Migrated);
+    TEST_ASSERT_TRUE(loaded.can_ack);
+    TEST_ASSERT_EQUAL_INT(0, loaded.mapping.offset);
+    TEST_ASSERT_EQUAL_UINT32(0, loaded.mapping.count);
 }
 
 void test_can_ack_round_trips_in_schema_13() {
@@ -1162,6 +1177,7 @@ void test_can_ack_round_trips_in_schema_13() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_schema13_migration_preserves_ack);
     RUN_TEST(test_schema_v12_migration_keeps_settings_and_turns_can_ack_off);
     RUN_TEST(test_can_ack_round_trips_in_schema_13);
     RUN_TEST(test_schema_v11_migration_removes_modern_motorsport_and_keeps_other_layouts);

@@ -146,7 +146,7 @@ function engineChoice(box){
    el('div',{className:'card'+(C.source==='can'?' on':''),on:['click',()=>{C.source='can';changed();render()}]},el('b',{},'My car / ECU (CAN)'),el('span',{className:'muted small'},'Live values from the engine computer over CAN.'))));
  if(C.source!=='can')return;
  const choose=p=>{if(p.transmits&&C.can.profile!==p.id&&!confirm('This experimental profile actively sends diagnostic requests to the ECU. Use it only with the correct vehicle. Continue?'))return;
-  C.can.profile=p.id;C.can.bitrate=p.bitrate;changed();render()};
+  if(C.can.profile!==p.id){C.can.offset=0;C.can.rules=[]}C.can.profile=p.id;C.can.bitrate=p.bitrate;changed();render()};
  const cards=K.profiles.map(p=>el('div',{className:'card'+(C.can.profile===p.id?' on':''),on:['click',()=>choose(p)]},
   el('b',{},p.name),el('span',{className:'muted small'},p.bitrate/1000+' kbit/s'+(p.id==='custom'?' - your own definition':'')),
   p.verification==='experimental'?el('span',{className:'badge warn'},'EXPERIMENTAL'):null,
@@ -158,11 +158,39 @@ function engineChoice(box){
    'This profile transmits diagnostic requests through the OBD/CAN connection. It is not listen-only.':
    'The CAN bus speed is set to match the ECU. The ECU must send its CAN data stream (see its manual).'));
 }
+function canMapping(v){
+ const c=C.can,p=K.profiles.find(x=>x.id===c.profile);
+ if(!p?.frames?.length)return;
+ const box=el('section'),grid=el('div',{className:'grid'}),off=4294967295;
+ const hex=n=>(n<0?'-':'')+'0x'+Math.abs(n).toString(16).toUpperCase();
+ const update=()=>{changed();render()};
+ function input(value,set){const e=el('input',{value,on:['change',()=>{
+  const s=e.value.trim();if(!/^-?(0x)?[0-9a-f]{1,8}$/i.test(s)){e.value=value;return}
+  set(parseInt(s,16));update()}]});return e}
+ grid.append(field('Offset (signed HEX)',input(hex(c.offset),n=>c.offset=n)));
+ if(p.base>=0)grid.append(field('Base ID (HEX)',input(hex(p.base+c.offset),n=>c.offset=n-p.base),'Original '+hex(p.base)));
+ box.append(el('h3',{},'Receive IDs'),grid,el('p',{},'Fixed IDs ignore the offset. Up to 16 overrides.'),
+ el('button',{on:['click',()=>{c.offset=0;c.rules=[];update()}]},'Restore original IDs'));
+ const rows=el('div',{className:'grid'}),used=new Set();
+ for(const source of new Set(p.frames)){
+  const ext=source>=2147483648,id=source&0x1fffffff,r=c.rules.find(x=>x.source===source),n=r?r.target:id+c.offset;
+  const disabled=r&&n===off,key=ext+'-'+n;
+  const bad=!disabled&&(n<0||n>(ext?0x1fffffff:0x7ff)||used.has(key));if(!disabled)used.add(key);
+  function set(target){c.rules=c.rules.filter(x=>x.source!==source);if(target!=null)c.rules.push({source,target})}
+  const row=el('div',{},el('b',{},hex(id)+(ext?' EXT':'')+' → '+(disabled?'OFF':hex(n))+(bad?' INVALID':'')));
+  if(!disabled)row.append(input(hex(n),set));
+  if(r)row.append(el('button',{on:['click',()=>{set(null);update()}]},'Follow offset'));
+  if(!disabled)row.append(el('button',{on:['click',()=>{set(off);update()}]},'Disable'));
+  rows.append(row)
+ }
+ box.append(rows);v.append(box)
+}
 function viewEngine(v){
  const box=el('section');v.append(box);engineChoice(box);
  v.append(el('section',{},el('h3',{},'RaceChrono'),chk(C,'racechrono','Receive GPS and lap times from the RaceChrono phone app (Bluetooth)'),
   el('p',{className:'small muted'},'Lap time, delta and GPS speed tiles need this.')));
  if(!adv)return;
+ canMapping(v);
  v.append(el('section',{},el('h3',{},'Advanced CAN'),el('div',{className:'grid'},
   field('Bus speed',sel(C.can,'bitrate',[[125000,'125 kbit/s'],[250000,'250 kbit/s'],[500000,'500 kbit/s'],[1000000,'1000 kbit/s']]),'Normally set by the ECU choice.'),
   field('Data timeout (ms)',num(C.can,'timeout',100),'Values show --- after this time without data.'),

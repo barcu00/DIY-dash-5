@@ -78,6 +78,9 @@ struct UdsPollSpec {
     const CanSignalDefinition* signals;
     std::size_t signal_count;
     uint16_t poll_interval_ms;
+    // Read one identifier per request, no session change or dynamic DID.
+    // Each record has one matching signal with byte_offset zero.
+    bool individual_reads = false;
 };
 
 struct CanProfile {
@@ -95,4 +98,5 @@ struct CanProfile {
     // Non-null: the profile polls the ECU instead of (or besides) listening.
     // Requires a transmitting CAN controller.
     const UdsPollSpec* uds = nullptr;
+    int32_t base_id = -1;
 };

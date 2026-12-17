@@ -1,4 +1,5 @@
 #pragma once
+#include "ecu/can_id_mapping.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,7 @@ public:
     // selected profile's UdsPollSpec signals; offsets index into `data`.
     bool decodePayload(const uint8_t* data, std::size_t length,
                        VehicleState& state, uint32_t now_ms) const;
+    void setMapping(const CanIdMapping& m) { mapping_ = m.valid(profile_) ? m : CanIdMapping{}; }
     void selectProfile(const CanProfile* profile);
     const CanProfile* profile() const;
     std::size_t definitionCount() const;
@@ -49,5 +51,6 @@ private:
 
     const SignalDefinition* definitions_ = nullptr;
     std::size_t count_ = 0U;
+    CanIdMapping mapping_{};
     const CanProfile* profile_ = nullptr;
 };

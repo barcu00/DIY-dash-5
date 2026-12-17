@@ -18,6 +18,15 @@ const CanProfile* const kProfiles[] = {
     &kBmwF30DieselProfile,
     &kBmwDde7ObdProfile,
     &kBmwN55ObdProfile,
+    &kBmwE46Profile,
+    &kBmwE90Profile,
+    &kBmwDde6Profile,
+    &kBmwDde73Profile,
+    &kBmwB58Profile,
+    &kBmwMsd80Profile,
+    &kBmwMss60Profile,
+    &kBmwMsv70Profile,
+    &kBmwMsv80Profile,
 };
 constexpr std::size_t kBuiltIn = sizeof(kProfiles) / sizeof(kProfiles[0]);
 const CanProfile* custom_profile = nullptr;

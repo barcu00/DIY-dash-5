@@ -187,7 +187,7 @@ void test_other_frames_are_not_consumed_and_disabled_poller_is_silent() {
 }
 
 void test_obd_profiles_have_consistent_offsets() {
-    for (const char* id : {"bmw_dde7_obd_experimental", "bmw_n55_obd_experimental"}) {
+    for (const char* id : {"bmw_dde7_obd_experimental", "bmw_n55_obd_experimental", "bmw_b58_obd"}) {
         const CanProfile* profile = CanProfileRegistry::find(id);
         TEST_ASSERT_NOT_NULL(profile);
         TEST_ASSERT_NOT_NULL(profile->uds);
@@ -210,8 +210,33 @@ void test_obd_profiles_have_consistent_offsets() {
     }
 }
 
+void test_individual_reads_match_identifier_and_skip_unsupported() {
+    RecordingSender sender;
+    UdsPoller poller;
+    const auto* p = CanProfileRegistry::find("bmw_msd80_obd");
+    poller.select(p->uds, &sender, 0);
+    poller.service(0);
+    assertSent(sender.sent.back(), {3, 0x22, 0x48, 7});
+    const uint8_t* data = nullptr;
+    size_t length = 0;
+    poller.accept(answer({5,0x62,0x48,8,0x0b,0xb8}), 1);
+    TEST_ASSERT_FALSE(poller.takeData(data, length));
+    poller.accept(answer({5,0x62,0x48,7,0x0b,0xb8}), 2);
+    TEST_ASSERT_TRUE(poller.takeData(data, length));
+    EcuCanDecoder decoder(p);
+    VehicleState state;
+    TEST_ASSERT_TRUE(decoder.decodePayload(data, length, state, 2));
+    TEST_ASSERT_EQUAL_FLOAT(3000, state.get(ParameterId::Rpm).value);
+    poller.service(50);
+    assertSent(sender.sent.back(), {3,0x22,0x42,3});
+    poller.accept(answer({3,0x7f,0x22,0x31}), 51);
+    poller.service(100);
+    assertSent(sender.sent.back(), {3,0x22,0x46,0});
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_individual_reads_match_identifier_and_skip_unsupported);
     RUN_TEST(test_handshake_defines_the_dynamic_did);
     RUN_TEST(test_poll_answer_is_reassembled_and_decoded);
     RUN_TEST(test_wrong_length_answer_and_timeouts_restart_the_session);

@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include <Arduino.h>
+#include <cstring>
 
 #include "ecu/can_profile_registry.h"
 #include "logging/large_alloc.h"
@@ -197,6 +198,7 @@ void App::serviceConfigCommit(uint32_t now_ms) {
     const auto previous_profile = config_.can.profile_id;
     const uint32_t previous_bitrate = config_.can.bitrate;
     const uint32_t previous_timeout = config_.can.timeout_ms;
+    const auto previous_mapping = config_.mapping;
     const bool previous_ack = config_.can_ack;
     const bool reconfigure = commit->reconfigure_runtime;
     const uint32_t revision = commit->revision;
@@ -210,7 +212,8 @@ void App::serviceConfigCommit(uint32_t now_ms) {
             previous_profile != config_.can.profile_id ||
             previous_bitrate != config_.can.bitrate ||
             previous_timeout != config_.can.timeout_ms ||
-            previous_ack != config_.can_ack;
+            previous_ack != config_.can_ack ||
+            std::memcmp(&previous_mapping, &config_.mapping, sizeof(previous_mapping)) != 0;
         applyRuntimeConfig(now_ms, configure_engine);
     }
     if (board_.lock()) {
@@ -497,6 +500,7 @@ void App::applyRuntimeConfig(uint32_t now_ms, bool configure_engine) {
     // Diagnostic polling profiles must transmit (normal mode, TX queue).
     const UdsPollSpec* uds = selected != nullptr ? selected->uds : nullptr;
     telemetry_.selectProfile(selected, now_ms);
+    telemetry_.setMapping(config_.mapping);
     telemetry_.setCanTimeout(config_.can.timeout_ms);
     telemetry_.selectSource(config_.data_source, now_ms);
     const bool can_ready = config_.data_source == DataSource::Can

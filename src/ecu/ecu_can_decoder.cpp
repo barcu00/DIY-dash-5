@@ -12,7 +12,7 @@ EcuCanDecoder::EcuCanDecoder(const CanProfile* profile) : profile_(profile) {}
 
 bool EcuCanDecoder::decode(const CanFrame& frame, VehicleState& state,
                            uint32_t now_ms) const {
-    if (frame.remote || frame.dlc > sizeof(frame.data)) {
+    if (frame.id > (frame.extended ? 0x1fffffffU : 0x7ffU) || frame.remote || frame.dlc > sizeof(frame.data)) {
         return false;
     }
 
@@ -20,7 +20,7 @@ bool EcuCanDecoder::decode(const CanFrame& frame, VehicleState& state,
         for (std::size_t frame_index = 0U;
              frame_index < profile_->frame_count; ++frame_index) {
             const CanFrameDefinition& candidate = profile_->frames[frame_index];
-            if (candidate.can_id != frame.id ||
+            if (mapping_.resolve(candidate) != frame.id ||
                 candidate.extended != frame.extended ||
                 candidate.expected_dlc != frame.dlc) {
                 continue;
@@ -180,11 +180,20 @@ bool EcuCanDecoder::decodePayload(const uint8_t* data, std::size_t length,
                                   VehicleState& state, uint32_t now_ms) const {
     if (profile_ == nullptr || profile_->uds == nullptr) return false;
     const UdsPollSpec& uds = *profile_->uds;
+    if (uds.individual_reads) {
+        if (!data || length < 3 || uds.signal_count != uds.record_count) return false;
+        const uint16_t did = (uint16_t(data[0]) << 8) | data[1];
+        for (size_t i = 0; i < uds.record_count; ++i)
+            if (uds.records[i].did == did && length == 2U + uds.records[i].length)
+                return decodeSignals(uds.signals + i, 1, data + 2, length - 2, state, now_ms);
+        return false;
+    }
     return decodeSignals(uds.signals, uds.signal_count, data, length, state,
                          now_ms);
 }
 
 void EcuCanDecoder::selectProfile(const CanProfile* profile) {
+    mapping_ = {};
     profile_ = profile;
     definitions_ = nullptr;
     count_ = 0U;

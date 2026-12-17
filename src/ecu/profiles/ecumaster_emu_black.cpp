@@ -116,4 +116,4 @@ const CanProfile kEcumasterEmuBlackProfile{
     "https://www.ecumaster.com/files/EMU_BLACK/EMU_BLACK_manual.pdf",
     "document 1.4; firmware 2.169+; 2026-07-09",
     "Default 0x600 base, documented little-endian stream", kFrames,
-    sizeof(kFrames) / sizeof(kFrames[0])};
+    sizeof(kFrames) / sizeof(kFrames[0]), nullptr, 0x600};

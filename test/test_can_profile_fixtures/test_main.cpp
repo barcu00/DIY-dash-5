@@ -22,6 +22,43 @@ VehicleState decode(const char* profile_id, const CanFrame& frame) {
 }
 }  // namespace
 
+void test_mapping_and_bmw_chassis() {
+    const auto* p = CanProfileRegistry::find("ecumaster_emu_black");
+    EcuCanDecoder d(p);
+    CanIdMapping m{};
+    m.offset = 0x100;
+    TEST_ASSERT_TRUE(m.valid(p));
+    d.setMapping(m);
+    VehicleState state;
+    CanFrame f{0x700U, 8U, {0x40, 0x1f, 100, 25, 250, 0, 0, 0}, false, false};
+    TEST_ASSERT_TRUE(d.decode(f, state, 1));
+    assertValue(state, ParameterId::Rpm, 8000);
+    f.id = 0x600;
+    TEST_ASSERT_FALSE(d.decode(f, state, 2));
+    m.count = 1;
+    m.rules[0] = {0x600, 0x701};
+    TEST_ASSERT_FALSE(m.valid(p));
+    m.rules[0].target = CanIdMapping::Disabled;
+    d.setMapping(m);
+    f.id = 0x700;
+    TEST_ASSERT_FALSE(d.decode(f, state, 3));
+    m.rules[0].target = 0x123;
+    d.setMapping(m);
+    f.id = 0x123;
+    TEST_ASSERT_TRUE(d.decode(f, state, 4));
+    m.offset = 0x200;
+    TEST_ASSERT_FALSE(m.valid(p));
+    m.offset = -0x602;
+    TEST_ASSERT_FALSE(m.valid(p));
+    TEST_ASSERT_FALSE(m.valid(CanProfileRegistry::find("bmw_b58_obd")));
+    assertValue(decode("bmw_e90_can", CanFrame{0xaa,8,{0,0,0,0,0xe0,0x2e},false,false}),
+                ParameterId::Rpm, 3000);
+    assertValue(decode("bmw_e46_can", CanFrame{0x316,8,{0,0,0,0x4b},false,false}),
+                ParameterId::Rpm, 3000);
+    assertValue(decode("bmw_e90_can", CanFrame{0x1a0,8,{0xe8,0xf3},false,false}),
+                ParameterId::Speed, 100);
+}
+
 void test_ecumaster_core_frames_decode_to_native_units() {
     VehicleState first = decode(
         "ecumaster_emu_black",
@@ -691,6 +728,7 @@ void test_bmw_f30_diesel_limits_rpm_range() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_mapping_and_bmw_chassis);
     RUN_TEST(test_ecumaster_core_frames_decode_to_native_units);
     RUN_TEST(test_ecumaster_extended_engine_channels_decode_to_native_units);
     RUN_TEST(test_rusefi_core_frames_decode_to_native_units);

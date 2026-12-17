@@ -1,4 +1,5 @@
 #pragma once
+#include "ecu/can_id_mapping.h"
 
 #include <array>
 #include <cstddef>
@@ -119,7 +120,7 @@ struct RaceChronoSettings {
 };
 
 struct AppConfig {
-    static constexpr uint32_t kSchemaVersion = 13U;
+    static constexpr uint32_t kSchemaVersion = 14U;
     static constexpr std::size_t kDashTileCount = 14U;
     static constexpr std::size_t kTrackTileCount = 12U;
     static constexpr std::size_t kLayoutTileCapacity = 14U;
@@ -156,6 +157,7 @@ struct AppConfig {
     std::array<ExtraTileBank, kExtraLayoutCount> track_extra_tiles{};
     // ENDURANCE trend window in seconds: 5, 10, 15 or 20 (schema 11).
     uint16_t trend_window_s = 15U;
+    CanIdMapping mapping{};
 
     static AppConfig defaults();
     static void setDefaults(AppConfig& config);

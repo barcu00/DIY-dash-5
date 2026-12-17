@@ -17,6 +17,7 @@ enum class SettingsCategory : uint8_t {
     Odometer,
     Logging,
     CustomProfile,
+    CanMapping,
 };
 
 enum class SettingsInputKind : uint8_t {

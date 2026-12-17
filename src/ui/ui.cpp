@@ -231,10 +231,11 @@ void Ui::showSettings(SettingsCategory category) {
         category == SettingsCategory::Layouts ? "LAYOUTS" :
         category == SettingsCategory::Odometer ? "ODOMETER & TRIP" :
         category == SettingsCategory::Logging ? "LOGGING" :
+        category == SettingsCategory::CanMapping ? "CAN RX IDs" :
         category == SettingsCategory::CustomProfile ? "CUSTOM CAN PROFILE" : "SYSTEM");
     if (category != SettingsCategory::Home) {
         // CUSTOM PROFILE returns to DATA & CAN; an unsaved draft is dropped.
-        settings_back_ = category == SettingsCategory::CustomProfile
+        settings_back_ = category == SettingsCategory::CustomProfile || category == SettingsCategory::CanMapping
             ? makeButton(settings_, "< BACK", 20, 18, 120, 38, settingsCategoryEvent,
                          reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::DataCan)))
             : makeButton(settings_, "< BACK", 20, 18, 120, 38,
@@ -244,6 +245,7 @@ void Ui::showSettings(SettingsCategory category) {
     if (category == SettingsCategory::Home) createSettingsHome(panel);
     if (category == SettingsCategory::Display) createDisplaySettings(panel);
     if (category == SettingsCategory::DataCan) createDataCanSettings(panel);
+    if (category == SettingsCategory::CanMapping) createCanMapping(panel);
     if (category == SettingsCategory::RaceChrono)
         createRaceChronoSettings(panel);
     if (category == SettingsCategory::ShiftLight) createShiftSettings(panel);
@@ -340,7 +342,7 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     profile_dropdown_ = lv_dropdown_create(panel);
     lv_obj_set_pos(profile_dropdown_, 208, 48);
     lv_obj_set_size(profile_dropdown_, 160, 44);
-    char profile_options[512] = "none";
+    char profile_options[1024] = "none";
     uint16_t selected_profile = 0U;
     std::size_t used = std::strlen(profile_options);
     for (std::size_t index = 0U; index < CanProfileRegistry::count(); ++index) {
@@ -413,10 +415,12 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
               100, 140, &lv_font_montserrat_12, UiTheme::muted());
     settings_status_ = makeLabel(panel, "", 24, 184,
                                  &lv_font_montserrat_14, UiTheme::muted());
-    makeButton(panel, "CUSTOM PROFILE", 388, 246, 350, 56, settingsCategoryEvent,
+    makeButton(panel, "CAN RX IDs", 268, 246, 226, 56, settingsCategoryEvent,
+               reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CanMapping)));
+    makeButton(panel, "CUSTOM PROFILE", 512, 246, 226, 56, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CustomProfile)));
     lv_obj_t* racechrono = makeButton(
-        panel, "RACECHRONO", 24, 246, 350, 56, settingsCategoryEvent,
+        panel, "RACECHRONO", 24, 246, 226, 56, settingsCategoryEvent,
         reinterpret_cast<void*>(static_cast<intptr_t>(
             SettingsCategory::RaceChrono)));
     lv_obj_set_style_bg_color(racechrono, UiTheme::panel(), 0);
@@ -424,6 +428,82 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     lv_obj_set_style_border_width(racechrono, 1, 0);
 }
 
+
+void Ui::createCanMapping(lv_obj_t* panel) {
+    const auto& cfg = settingsConfig();
+    const auto* p = CanProfileRegistry::find(cfg.can.profile_id.data());
+    if (!p || p->uds || !p->frame_count || p == CanProfileRegistry::custom()) {
+        makeLabel(panel, "Choose a built-in broadcast profile first.", 24, 40,
+                  &lv_font_montserrat_16, UiTheme::text());
+        return;
+    }
+    const auto& m = cfg.mapping;
+    mapping_index_ %= p->frame_count;
+    const auto& frame = p->frames[mapping_index_];
+    const auto id = m.resolve(frame);
+    char line[100];
+    std::snprintf(line, sizeof(line), "%s    Offset %c0x%lX", p->name,
+                  m.offset < 0 ? '-' : '+', static_cast<unsigned long>(
+                      m.offset < 0 ? -int64_t(m.offset) : m.offset));
+    makeLabel(panel, line, 24, 18, &lv_font_montserrat_16, UiTheme::text());
+    if (p->base_id >= 0) {
+        std::snprintf(line, sizeof(line), "Base 0x%lX", static_cast<unsigned long>(p->base_id + m.offset));
+        makeLabel(panel, line, 590, 18, &lv_font_montserrat_16, UiTheme::text());
+    }
+    auto button = [panel](const char* label, int x, int y, int width, intptr_t code) {
+        makeButton(panel, label, x, y, width, 48, mappingEvent, reinterpret_cast<void*>(code));
+    };
+    const char* steps[] = {"-100", "-10", "-1", "+1", "+10", "+100"};
+    for (int i = 0; i < 6; ++i) button(steps[i], 24 + 121*i, 54, 110, i+1);
+    button("<", 24, 124, 80, 7);
+    button(">", 658, 124, 80, 8);
+    char target[20] = "OFF";
+    if (id != CanIdMapping::Disabled)
+        std::snprintf(target, sizeof(target), "0x%lX", static_cast<unsigned long>(id));
+    std::snprintf(line, sizeof(line), "%u/%u    %s 0x%lX   ->   %s",
+        unsigned(mapping_index_+1), unsigned(p->frame_count), frame.extended ? "EXT" : "STD",
+        static_cast<unsigned long>(frame.can_id), target);
+    makeLabel(panel, line, 130, 138, &lv_font_montserrat_16, UiTheme::text());
+    button("FOLLOW OFFSET", 24, 190, 226, 9);
+    button("DISABLE", 268, 190, 226, 10);
+    button("RESET ALL", 512, 190, 226, 11);
+    makeLabel(panel, "Steps in HEX. Set individual fixed IDs in Web Config.", 24, 258,
+              &lv_font_montserrat_14, UiTheme::muted());
+    settings_status_ = makeLabel(panel, "", 24, 292, &lv_font_montserrat_14, UiTheme::yellow());
+}
+
+void Ui::mappingEvent(lv_event_t* event) {
+    auto* ui = instance_;
+    if (!ui) return;
+    auto* cfg = ui->draftCandidate(ui->settings_draft_);
+    if (!cfg) return;
+    const auto* p = CanProfileRegistry::find(cfg->can.profile_id.data());
+    if (!p || !p->frame_count || p->uds || p == CanProfileRegistry::custom()) return;
+    const auto action = reinterpret_cast<intptr_t>(lv_event_get_user_data(event));
+    auto& m = cfg->mapping;
+    auto& index = ui->mapping_index_;
+    index %= p->frame_count;
+    if (action == 7 || action == 8) {
+        index = (index + (action == 7 ? p->frame_count - 1 : 1)) % p->frame_count;
+    } else {
+        if (action == 11) m = {};
+        else if (action == 9 || action == 10) {
+            const auto key = CanIdMapping::key(p->frames[index]);
+            for (unsigned i = 0; i < m.count; ++i)
+                if (m.rules[i].source == key) { m.rules[i] = m.rules[--m.count]; break; }
+            if (action == 10) {
+                if (m.count >= CanIdMapping::Capacity) { ui->showSettingsMessage("RULE LIMIT"); return; }
+                m.rules[m.count++] = {key, CanIdMapping::Disabled};
+            }
+        } else if (action >= 1 && action <= 6) {
+            constexpr int steps[] = {-256, -16, -1, 1, 16, 256};
+            m.offset += steps[action - 1];
+        }
+        if (!m.valid(p)) { ui->showSettingsMessage("INVALID ID"); return; }
+        if (!ui->stageSettings(*cfg, true)) return;
+    }
+    ui->showSettings(SettingsCategory::CanMapping);
+}
 
 void Ui::createUnitSettings(lv_obj_t* panel) {
     const AppConfig& settings = settingsConfig();
@@ -1137,6 +1217,8 @@ void Ui::settingsEvent(lv_event_t* event) {
     if (action == ProfileChanged) {
         const uint16_t selected = lv_dropdown_get_selected(
             instance_->profile_dropdown_);
+        candidate.mapping = {};
+        instance_->mapping_index_ = 0;
         candidate.can.profile_id.fill('\0');
         const CanProfile* profile = selected == 0U
             ? nullptr : CanProfileRegistry::at(selected - 1U);
