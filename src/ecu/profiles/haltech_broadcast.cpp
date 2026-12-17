@@ -77,4 +77,4 @@ const CanProfile kHaltechBroadcastProfile{
     "2.0", CanProfileVerification::Verified, 1000000U,
     "https://support.haltech.com/portal/en/kb/articles/haltech-can-ecu-broadcast-protocol",
     "document 2.0", "Big-endian Haltech ECU broadcast", kFrames,
-    sizeof(kFrames) / sizeof(kFrames[0])};
+    sizeof(kFrames) / sizeof(kFrames[0]), nullptr, 0x360};

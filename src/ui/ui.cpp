@@ -368,10 +368,10 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
 
     const CanProfile* selected = selected_profile == 0U
         ? nullptr : CanProfileRegistry::at(selected_profile - 1U);
-    char recommendation[48] = "Recommended: select a profile";
+    char recommendation[64] = "Recommended: select a profile";
     if (selected != nullptr) {
         std::snprintf(recommendation, sizeof(recommendation),
-                      "Recommended: %u kbit/s",
+                      selected->uds ? "OBD TX (experimental) %u kbit/s" : "Recommended: %u kbit/s",
                       static_cast<unsigned>(selected->default_bitrate / 1000U));
     }
     profile_recommendation_ = makeLabel(
@@ -469,7 +469,7 @@ void Ui::createCanMapping(lv_obj_t* panel) {
     button("RESET ALL", 512, 190, 226, 11);
     makeLabel(panel, "Steps in HEX. Set individual fixed IDs in Web Config.", 24, 258,
               &lv_font_montserrat_14, UiTheme::muted());
-    settings_status_ = makeLabel(panel, "", 24, 292, &lv_font_montserrat_14, UiTheme::yellow());
+    makeLabel(panel, "Changes are saved on exit.", 24, 292, &lv_font_montserrat_14, UiTheme::muted());
 }
 
 void Ui::mappingEvent(lv_event_t* event) {
@@ -1230,7 +1230,7 @@ void Ui::settingsEvent(lv_event_t* event) {
             if (profile != nullptr) {
                 std::snprintf(
                     recommendation, sizeof(recommendation),
-                    "Recommended: %u kbit/s",
+                    profile->uds ? "OBD TX (experimental) %u kbit/s" : "Recommended: %u kbit/s",
                     static_cast<unsigned>(profile->default_bitrate / 1000U));
             }
             lv_label_set_text(instance_->profile_recommendation_, recommendation);

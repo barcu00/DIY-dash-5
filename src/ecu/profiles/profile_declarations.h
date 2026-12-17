@@ -13,6 +13,7 @@ extern const CanProfile kPsaC2VtsProfile;
 extern const CanProfile kBmwF30PetrolProfile;
 extern const CanProfile kBmwF30DieselProfile;
 extern const CanProfile kBmwDde7ObdProfile;
+extern const CanProfile kBmwFEngineProfile;
 extern const CanProfile kBmwE46Profile;
 extern const CanProfile kBmwE90Profile;
 extern const CanProfile kBmwDde6Profile;

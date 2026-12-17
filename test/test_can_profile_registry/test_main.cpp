@@ -18,6 +18,7 @@ void test_registry_contains_all_source_audited_profiles() {
         "bmw_f30_diesel_experimental",
         "bmw_dde7_obd_experimental",
         "bmw_n55_obd_experimental",
+        "bmw_f_engine_can",
         "bmw_e46_can",
         "bmw_e90_can",
         "bmw_dde6_obd",
@@ -29,7 +30,7 @@ void test_registry_contains_all_source_audited_profiles() {
         "bmw_msv80_obd",
     };
 
-    TEST_ASSERT_EQUAL_UINT32(21U, CanProfileRegistry::count());
+    TEST_ASSERT_EQUAL_UINT32(22U, CanProfileRegistry::count());
     for (const char* id : ids) {
         const CanProfile* profile = CanProfileRegistry::find(id);
         TEST_ASSERT_NOT_NULL(profile);

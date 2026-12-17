@@ -86,11 +86,33 @@ const CanFrameDefinition kDieselFrames[] = {
     DD_FRAME(0x1A1U, kSpeed),       DD_FRAME(0x281U, kBattery),
     DD_FRAME(0x3F9U, kEngine),      DD_FRAME(0x3FBU, kAmbient),
 };
+// Some taps expose actual engine speed. Keep it separate from 0x0F3
+// so indicated and actual RPM cannot overwrite each other.
+const CanSignalDefinition kActualRpm[] = {
+    {ParameterId::Rpm, 5U, RawType::Unsigned16, ByteOrder::Little,
+     0.25f, 0.0f, 0.0f, 10000.0f, kFast},
+};
+const CanSignalDefinition kShiftOnly[] = {
+    state(ParameterId::UpshiftRequest, 3U, 4U, 2U, kFast),
+};
+const CanFrameDefinition kActualFrames[] = {
+    DD_FRAME(0x0A5U, kActualRpm), DD_FRAME(0x0D9U, kAccelerator),
+    DD_FRAME(0x0F3U, kShiftOnly), DD_FRAME(0x1A1U, kSpeed),
+    DD_FRAME(0x281U, kBattery), DD_FRAME(0x3F9U, kEngine),
+    DD_FRAME(0x3FBU, kAmbient),
+};
 #undef DD_FRAME
 
 constexpr const char* kSource = "https://github.com/handmade0octopus/gauge.s-sorek.uk/blob/8b4dd1682fc6373f30874cedd91eb60955afa0e3/definitions/1-Chassis/F-series-BN2020.json";
 constexpr const char* kRevision = "Gauge.S 8b4dd16; f-tap 90aa487";
 }  // namespace
+
+const CanProfile kBmwFEngineProfile{
+    "bmw_f_engine_can", "BMW F BN2020 RPM A5", "BMW F-series",
+    "PT-CAN engine RPM", CanProfileVerification::Experimental,
+    500000U, kSource, kRevision,
+    "Actual RPM from 0x0A5 only. Use F30 Petrol/Diesel for indicated RPM from 0x0F3.",
+    kActualFrames, sizeof(kActualFrames) / sizeof(kActualFrames[0])};
 
 const CanProfile kBmwF30PetrolProfile{
     "bmw_f30_petrol_experimental", "BMW F30 Petrol", "BMW F-series DME",

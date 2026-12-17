@@ -37,6 +37,8 @@ void test_mapping_and_bmw_chassis() {
     TEST_ASSERT_FALSE(d.decode(f, state, 2));
     m.count = 1;
     m.rules[0] = {0x600, 0x701};
+    TEST_ASSERT_TRUE(m.valid(p));  // 0x601 is absent from the source profile.
+    m.rules[0].target = 0x702;
     TEST_ASSERT_FALSE(m.valid(p));
     m.rules[0].target = CanIdMapping::Disabled;
     d.setMapping(m);
@@ -49,8 +51,12 @@ void test_mapping_and_bmw_chassis() {
     m.offset = 0x200;
     TEST_ASSERT_FALSE(m.valid(p));
     m.offset = -0x602;
+    TEST_ASSERT_TRUE(m.valid(p));  // first unpinned frame maps to zero.
+    m.offset = -0x603;
     TEST_ASSERT_FALSE(m.valid(p));
     TEST_ASSERT_FALSE(m.valid(CanProfileRegistry::find("bmw_b58_obd")));
+    assertValue(decode("bmw_f_engine_can", CanFrame{0xa5,8,{0,0,0,0,0,0xe0,0x2e},false,false}),
+                ParameterId::Rpm, 3000);
     assertValue(decode("bmw_e90_can", CanFrame{0xaa,8,{0,0,0,0,0xe0,0x2e},false,false}),
                 ParameterId::Rpm, 3000);
     assertValue(decode("bmw_e46_can", CanFrame{0x316,8,{0,0,0,0x4b},false,false}),

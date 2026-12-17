@@ -128,5 +128,5 @@ const CanProfile kLinkGenericDashProfile{
     CanProfileVerification::Experimental, 1000000U,
     "https://kb.linkecu.com/acc-kb/latest/can-gauge-available-channels",
     "LinkGenericDash cd7426e872a40a812880e0b1c6af9c39391616c1",
-    "Official channels; community byte layout; ECU stream ID must be 1000",
-    kFrames, sizeof(kFrames) / sizeof(kFrames[0])};
+    "Official channels; community byte layout; default ECU stream ID 1000",
+    kFrames, sizeof(kFrames) / sizeof(kFrames[0]), nullptr, 0x3E8};

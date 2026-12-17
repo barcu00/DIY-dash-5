@@ -315,6 +315,12 @@ flags show `UNAVAILABLE` and never retain the active color.
 
 ## CAN profiles
 
+Open **Settings → Data & CAN → CAN RX IDs** to shift incoming broadcast
+IDs in hexadecimal, disable a frame or restore defaults. In **Web Config →
+Engine → Advanced** you can also enter a base ID for supported streams and
+pin individual receive IDs. See [BMW source audit and mapping examples](docs/bmw-can.md).
+OBD profiles send requests. Select the matching ECU only.
+
 | Profile | Status | Default bitrate | Implemented scope |
 | --- | --- | ---: | --- |
 | ECUMaster EMU Black | Verified | 1000 kbit/s | Official `0x600–0x607` stream, numeric data and documented states |
@@ -325,12 +331,17 @@ flags show `UNAVAILABLE` and never retain the active color.
 | BMW MS43 Stock | Verified | 500 kbit/s | Stock `0x316`, `0x329`, and `0x545` powertrain frames and verified states |
 | Link Generic Dash | Experimental | 1000 kbit/s | Generic Dash frame `0x3E8`; ECU transmission must be configured |
 | PSA Citroën C2 VTS engine | Experimental | 500 kbit/s | HS.IS `0x208` and `0x488`; RPM, TPS, CLT, oil and intake temperature |
+| BMW E46 / E39 CAN11h | Experimental | 500 kbit/s | RPM, temperatures, throttle, pressure and flags |
+| BMW E9x / E8x BN2000 | Experimental | 500 kbit/s | RPM, pedal, temperatures, barometric pressure, engine status, road and wheel speeds |
+| BMW DDE6 M57, DDE7.3 N57 E90, MSD80, MSS60 S65, MSV70, MSV80 OBD | Experimental | 500 kbit/s | **Transmits.** Six separate profiles using trial individual identifier reads |
+| BMW MG1 B58 OBD | Experimental | 500 kbit/s | **Transmits.** Dynamic DID 0xF300, 16 channels |
+| BMW F BN2020 RPM A5 | Experimental | 500 kbit/s | Actual RPM from 0x0A5, shift advice from 0x0F3 |
 | BMW F30 Petrol | Experimental | 500 kbit/s | F-series PT-CAN `0x0D9`, `0x0F3`, `0x1A1`, `0x281`, `0x3F9`, `0x3FB`; tap behind the gateway, not OBD |
 | BMW F30 Diesel | Experimental | 500 kbit/s | Same frames as F30 Petrol, RPM limited to 6000 |
 | BMW Diesel OBD DDE7 | Experimental | 500 kbit/s | **Transmits.** UDS polling through the OBD socket (N47/N57/B47): RPM, MAP, boost target, baro, IAT, EGT, rail pressure, pedal, MAF, speed, coolant |
 | BMW N55 OBD MEVD17 | Experimental | 500 kbit/s | **Transmits.** UDS polling through the OBD socket: RPM, IAT, MAP, lambda, baro, boost target, EGT, fuel pressure, pedal, gear, ignition, MAF, speed, throttle |
 
-The BMW profile is stock and passive. It does not require an OLM or K-line
+The BMW MS43 Stock profile is passive. It does not require an OLM or K-line
 patch and does not use a custom `0x33C` stream. The PSA profile uses engine CAN
 only and intentionally excludes VAN, diagnostics, ABS, and uncertain signals.
 

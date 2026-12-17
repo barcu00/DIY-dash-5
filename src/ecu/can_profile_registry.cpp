@@ -18,6 +18,7 @@ const CanProfile* const kProfiles[] = {
     &kBmwF30DieselProfile,
     &kBmwDde7ObdProfile,
     &kBmwN55ObdProfile,
+    &kBmwFEngineProfile,
     &kBmwE46Profile,
     &kBmwE90Profile,
     &kBmwDde6Profile,
