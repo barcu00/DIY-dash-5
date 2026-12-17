@@ -25,7 +25,7 @@ class WebConfigHardeningTests(unittest.TestCase):
         page = (ROOT / "src/net/portal_page.h").read_text(encoding="utf-8")
         self.assertIn("async function api(", page)
         self.assertIn("await api('/api/config'", page)
-        self.assertIn("await api('/api/status'", page)
+        self.assertIn("api('/api/status')", page)
         self.assertIn("Could not load", page)
 
     def test_embedded_browser_javascript_parses(self):
