@@ -66,6 +66,9 @@ try{adv=localStorage.getItem('dd-adv')==='1'}catch(e){}
 const $=(s)=>document.querySelector(s);
 function el(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='on')e.addEventListener(v[0],v[1]);else if(x in e)e[x]=v;else e.setAttribute(x,v)}for(const c of k)if(c!=null)e.append(c);return e}
 function msg(t,c){const m=$('#msg');m.textContent=t;m.className=c||'muted'}
+async function api(url,options){const r=await fetch(url,options);const text=await r.text();let data={};
+ try{data=text?JSON.parse(text):{}}catch(e){if(r.ok)throw new Error('Invalid response from dash')}
+ if(!r.ok)throw new Error(data.error||('Request failed ('+r.status+')'));return data}
 function dirty(){const d=JSON.stringify(C)!==saved;if(d)msg('Unsaved changes','dirty');else msg('All changes saved','ok');return d}
 function changed(){dirty()}
 function field(lbl,input,help){return el('label',{},lbl,input,help?el('span',{className:'small muted'},help):null)}
@@ -236,13 +239,12 @@ function splashBox(){
  const up=el('button',{className:'primary',disabled:true,on:['click',async()=>{if(!ready)return;const d=canvas.getContext('2d').getImageData(0,0,800,480).data;
   const out=new Uint8Array(8+800*480*2);out.set([68,68,83,49,0x20,0x03,0xE0,0x01]);
   for(let i=0,o=8;i<d.length;i+=4,o+=2){const v=((d[i]&0xF8)<<8)|((d[i+1]&0xFC)<<3)|(d[i+2]>>3);out[o]=v&255;out[o+1]=v>>8}
-  msg('Uploading image...');const r=await fetch('/api/splash',{method:'POST',body:out});const j=await r.json().catch(()=>({}));
-  if(r.ok){S.splash=true;msg('Start image saved','ok');render()}else msg(j.error||'Upload failed','err')}]},'Use this image');
+   msg('Uploading image...');try{await api('/api/splash',{method:'POST',body:out});S.splash=true;msg('Start image saved','ok');render()}catch(e){msg(e.message||'Upload failed','err')}}]},'Use this image');
  file.addEventListener('change',()=>{const f=file.files[0];if(!f)return;const img=new Image();img.onload=()=>{const x=canvas.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,800,480);
   // 7 inch pixels are wider than tall: draw narrower so the picture keeps its shape.
   const sx=(S.board||'').includes('7')?0.9286:1;const k=Math.min(800/(img.width*sx),480/img.height);const w=img.width*sx*k,h=img.height*k;
   x.drawImage(img,(800-w)/2,(480-h)/2,w,h);ready=true;up.disabled=false};img.src=URL.createObjectURL(f)});
- box.append(el('div',{className:'row'},file,up,S.splash?el('button',{className:'del',on:['click',async()=>{await fetch('/api/splash',{method:'DELETE'});S.splash=false;msg('Start image removed','ok');render()}]},'Remove current image'):null),
+ box.append(el('div',{className:'row'},file,up,S.splash?el('button',{className:'del',on:['click',async()=>{try{await api('/api/splash',{method:'DELETE'});S.splash=false;msg('Start image removed','ok');render()}catch(e){msg(e.message,'err')}}]},'Remove current image'):null),
   canvas,el('p',{className:'small muted'},S.splash?'A start image is set.':'No start image yet.'));
  return box}
 // ---------- Logging ----------
@@ -271,23 +273,23 @@ function viewLogging(v){const g=C.logging;const box=el('section');loggingChoice(
 }
 // ---------- Files ----------
 function fileTable(url,extra){const t=el('table');
- fetch(url).then(r=>r.json()).then(list=>{list.sort((a,b)=>a.name<b.name?1:-1);if(!list.length)t.append(el('tr',{},el('td',{className:'muted'},'Nothing here yet.')));
-  for(const f of list)t.append(el('tr',{},el('td',{},f.name),el('td',{className:'n muted'},mb(f.size)),...extra(f)))}).catch(()=>{});return el('div',{className:'wrap'},t)}
+ api(url).then(list=>{list.sort((a,b)=>a.name<b.name?1:-1);if(!list.length)t.append(el('tr',{},el('td',{className:'muted'},'Nothing here yet.')));
+  for(const f of list)t.append(el('tr',{},el('td',{},f.name),el('td',{className:'n muted'},mb(f.size)),...extra(f)))}).catch(e=>t.append(el('tr',{},el('td',{className:'muted'},'Could not load: '+e.message))));return el('div',{className:'wrap'},t)}
 function viewFiles(v){
  if(!S.card)v.append(el('p',{className:'note warn'},'No TF card in the dash: logs and backups need a card.'));
  v.append(el('section',{},el('h2',{},'Logs (CSV)'),el('p',{className:'muted small'},'Open them in Excel, Google Sheets, RaceStudio or MegaLogViewer.'),
   fileTable('/api/logs',f=>[el('td',{},el('a',{className:'b',href:'/logs/'+f.name,download:f.name},'Download')),
-   el('td',{},el('button',{className:'del',on:['click',async()=>{if(confirm('Delete '+f.name+'?')){await fetch('/api/logs/'+f.name,{method:'DELETE'});render()}}]},'Delete'))])));
+    el('td',{},el('button',{className:'del',on:['click',async()=>{if(confirm('Delete '+f.name+'?'))try{await api('/api/logs/'+f.name,{method:'DELETE'});render()}catch(e){msg(e.message,'err')}}]},'Delete'))])));
  v.append(el('section',{},el('h2',{},'Settings backup'),el('p',{className:'muted small'},'A backup keeps all settings, screens and the custom CAN profile.'),
-  el('div',{className:'row'},el('button',{on:['click',async()=>{const r=await fetch('/api/backup',{method:'POST'});const x=await r.json();if(r.ok){msg('Saved '+x.saved+' on the card','ok');render()}else msg(x.error||'Backup failed','err')}]},'Save backup on the TF card'),
+   el('div',{className:'row'},el('button',{on:['click',async()=>{try{const x=await api('/api/backup',{method:'POST'});msg('Saved '+x.saved+' on the card','ok');render()}catch(e){msg(e.message||'Backup failed','err')}}]},'Save backup on the TF card'),
    el('a',{className:'b',href:'/api/config?download=1',download:'diy-dash-config.json'},'Download settings file')),
   fileTable('/api/backups',f=>[el('td',{},el('a',{className:'b',href:'/backups/'+f.name,download:f.name},'Download')),
-   el('td',{},el('button',{on:['click',async()=>{if(!confirm('Restore '+f.name+'? Current settings are replaced.'))return;const r=await fetch('/api/restore/'+f.name,{method:'POST'});const x=await r.json();if(r.ok){await loadAll();msg('Restored '+f.name,'ok')}else msg(x.error||'Restore failed','err')}]},'Restore'))]),
+    el('td',{},el('button',{on:['click',async()=>{if(!confirm('Restore '+f.name+'? Current settings are replaced.'))return;try{await api('/api/restore/'+f.name,{method:'POST'});await loadAll();msg('Restored '+f.name,'ok')}catch(e){msg(e.message||'Restore failed','err')}}]},'Restore'))]),
   restoreUpload()));
 }
 function restoreUpload(){const file=el('input',{type:'file',accept:'.json,.jsn,application/json'});
  return el('div',{className:'row'},el('span',{className:'muted'},'Load a settings file:'),file,el('button',{on:['click',async()=>{if(!file.files.length)return msg('Choose a file first','err');
-  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.files[0].text()});const x=await r.json();if(r.ok){await loadAll();msg('Settings loaded and saved','ok')}else msg(x.error||'Load failed','err')}]},'Load and save'))}
+   if(!confirm('Load this file and replace the current settings?'))return;try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.files[0].text()});await loadAll();msg('Settings loaded and saved','ok')}catch(e){msg(e.message||'Load failed','err')}}]},'Load and save'))}
 // ---------- Custom CAN (advanced) ----------
 function hex(obj,key){return el('input',{value:Number(obj[key]).toString(16).toUpperCase(),size:8,on:['input',e=>{const n=parseInt(e.target.value,16);if(!isNaN(n)){obj[key]=n;changed()}}]})}
 function newSignal(){return {id:0x100,ext:false,dlc:8,p:0,byte:0,type:0,big:false,flag:false,bit:0,inv:false,timeout:500,scale:1,offset:0,min:-100000,max:100000}}
@@ -296,7 +298,7 @@ function viewCustom(v){
   el('p',{className:'muted'},'For an ECU that is not on the list: up to 16 frames and 48 signals, 11- or 29-bit IDs (hex). Value = raw x scale + offset. Flags read one bit. Choose it in Engine data once saved.'));
  const from=el('select');for(const p of K.profiles.filter(p=>p.id!=='custom'))from.append(el('option',{value:p.id},p.name));
  top.append(el('div',{className:'row'},el('span',{className:'muted'},'Start from'),from,el('button',{on:['click',async()=>{
-  if(C.customProfile&&!confirm('Replace the current custom profile?'))return;const r=await fetch('/api/profile/copy/'+from.value);const x=await r.json();if(!r.ok)return msg(x.error||'Copy failed','err');
+   if(C.customProfile&&!confirm('Replace the current custom profile?'))return;let x;try{x=await api('/api/profile/copy/'+from.value)}catch(e){return msg(e.message||'Copy failed','err')}
   const skipped=x.skipped;delete x.skipped;C.customProfile=x;changed();render();if(skipped)msg(skipped+' signals could not be copied','err')}]},'Copy'),
   C.customProfile?el('button',{className:'del',on:['click',()=>{if(confirm('Remove all signals?')){C.customProfile.signals=[];changed();render()}}]},'Clear'):
    el('button',{on:['click',()=>{C.customProfile={name:'CUSTOM',bitrate:500000,signals:[newSignal()]};changed();render()}]},'Start empty')));
@@ -317,10 +319,10 @@ function viewCustom(v){
    const last=P.signals[P.signals.length-1];const s=newSignal();if(last){s.id=last.id;s.ext=last.ext;s.dlc=last.dlc}P.signals.push(s);changed();render()}]},'Add signal'))));
 }
 // ---------- Load / save ----------
-async function loadAll(){const [c,k,s]=await Promise.all([fetch('/api/config').then(r=>r.json()),fetch('/api/catalog').then(r=>r.json()),fetch('/api/status').then(r=>r.json()).catch(()=>({}))]);
+async function loadAll(){const [c,k,s]=await Promise.all([api('/api/config'),api('/api/catalog'),api('/api/status')]);
  C=c;K=k;S=s;saved=JSON.stringify(C);render();dirty()}
-async function save(){msg('Saving...');try{const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(C)});
- const x=await r.json();if(r.ok){await loadAll();msg('Saved. Press EXIT CONFIG on the dash to see the changes.','ok')}else msg(x.error||'Save failed','err')}
+async function save(){msg('Saving...');try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(C)});
+ await loadAll();msg('Saved. Press EXIT CONFIG on the dash to see the changes.','ok')}
  catch(e){msg('Dash not reachable - check the Wi-Fi connection','err')}}
 window.addEventListener('beforeunload',e=>{if(C&&JSON.stringify(C)!==saved){e.preventDefault();e.returnValue=''}});
 loadAll().catch(()=>msg('Dash not reachable - check the Wi-Fi connection','err'));

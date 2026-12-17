@@ -12,6 +12,7 @@
 #include "storage/splash_image.h"
 
 #include <cstdio>
+#include <unistd.h>
 #if defined(DIY_DASH_WIFI)
 #include "net/config_portal.h"
 #endif
@@ -223,6 +224,12 @@ void App::showSplash() {
     const uint32_t start = millis();
     while (!sd_card_->available() && millis() - start < 1500U) delay(20);  // card mounts in its task
     if (!sd_card_->available()) return;
+    // Power may have been lost between moving the previous image aside and
+    // promoting the new upload. Recover the known-good copy on next boot.
+    if (access(SplashImage::kPath, F_OK) != 0 &&
+        access(SplashImage::kBackupPath, F_OK) == 0) {
+        (void)std::rename(SplashImage::kBackupPath, SplashImage::kPath);
+    }
     FILE* file = std::fopen(SplashImage::kPath, "rb");
     if (file == nullptr) return;
     uint8_t header[SplashImage::kHeaderBytes] = {};

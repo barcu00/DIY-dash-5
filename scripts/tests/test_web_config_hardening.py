@@ -1,4 +1,6 @@
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 
@@ -25,6 +27,16 @@ class WebConfigHardeningTests(unittest.TestCase):
         self.assertIn("await api('/api/config'", page)
         self.assertIn("await api('/api/status'", page)
         self.assertIn("Could not load", page)
+
+    def test_embedded_browser_javascript_parses(self):
+        page = (ROOT / "src/net/portal_page.h").read_text(encoding="utf-8")
+        script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+            handle.write(script)
+            path = handle.name
+        result = subprocess.run(["node", "--check", path], text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(0, result.returncode, result.stdout)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +31,7 @@ constexpr const char* kLogDirectory = "/sdcard/logs";
 constexpr const char* kBackupDirectory = "/sdcard/backup";
 constexpr std::size_t kChunk = 4096U;
 constexpr std::size_t kMaxBody = 160U * 1024U;
+constexpr const char* kBackupTemporaryPath = "/sdcard/backup/CFG.TMP";
 
 class Lock {
 public:
@@ -51,6 +53,30 @@ bool safeName(const char* name) {
 const char* nameFromUri(const char* uri, const char* prefix) {
     const std::size_t length = std::strlen(prefix);
     return std::strncmp(uri, prefix, length) == 0 ? uri + length : nullptr;
+}
+
+bool restoreSplashBackup() {
+    if (access(SplashImage::kBackupPath, F_OK) != 0) return true;
+    std::remove(SplashImage::kPath);
+    return std::rename(SplashImage::kBackupPath, SplashImage::kPath) == 0;
+}
+
+// Replaces a file without deleting the previous good copy first. When a
+// backup name is supplied, a failed final rename restores the old file.
+bool replaceFile(const char* temporary, const char* target, const char* backup = nullptr) {
+    const bool had_target = access(target, F_OK) == 0;
+    if (backup != nullptr) {
+        std::remove(backup);
+        if (had_target && std::rename(target, backup) != 0) return false;
+    } else if (had_target) {
+        return false;  // numbered configuration backups must never overwrite
+    }
+    if (std::rename(temporary, target) != 0) {
+        if (backup != nullptr && had_target) (void)restoreSplashBackup();
+        return false;
+    }
+    if (backup != nullptr && had_target) std::remove(backup);
+    return true;
 }
 
 esp_err_t sendJson(httpd_req_t* request, JsonDocument& document, const char* attachment = nullptr) {
@@ -133,6 +159,7 @@ char* readBody(httpd_req_t* request, std::size_t& length) {
     std::size_t received = 0U;
     while (received < length) {
         const int part = httpd_req_recv(request, body + received, length - received);
+        if (part == HTTPD_SOCK_ERR_TIMEOUT) continue;
         if (part <= 0) {
             releaseLarge(body);
             return nullptr;
@@ -390,29 +417,39 @@ esp_err_t ConfigPortal::handleSplashUpload(httpd_req_t* request) {
         return sendError(request, "500 Internal Server Error", "Cannot write the card");
     }
     std::size_t received = 0U;
+    std::size_t header_received = 0U;
+    uint8_t header[SplashImage::kHeaderBytes]{};
     bool ok = true;
     while (ok && received < SplashImage::kFileBytes) {
         const std::size_t want = std::min(kChunk, SplashImage::kFileBytes - received);
         const int part = httpd_req_recv(request, buffer, want);
+        if (part == HTTPD_SOCK_ERR_TIMEOUT) continue;
         if (part <= 0) {
             ok = false;
             break;
         }
-        if (received == 0U && (part < static_cast<int>(SplashImage::kHeaderBytes) ||
-                               !SplashImage::validHeader(reinterpret_cast<uint8_t*>(buffer))))
-            ok = false;
+        if (header_received < SplashImage::kHeaderBytes) {
+            const std::size_t copy = std::min<std::size_t>(
+                static_cast<std::size_t>(part), SplashImage::kHeaderBytes - header_received);
+            std::memcpy(header + header_received, buffer, copy);
+            header_received += copy;
+            if (header_received == SplashImage::kHeaderBytes && !SplashImage::validHeader(header))
+                ok = false;
+        }
         ok = ok && std::fwrite(buffer, 1U, static_cast<std::size_t>(part), file) ==
                        static_cast<std::size_t>(part);
         received += static_cast<std::size_t>(part);
     }
-    ok = std::fclose(file) == 0 && ok;
+    ok = std::fclose(file) == 0 && ok &&
+         header_received == SplashImage::kHeaderBytes &&
+         received == SplashImage::kFileBytes;
     releaseLarge(buffer);
     if (!ok) {
         std::remove(SplashImage::kTemporaryPath);
         return sendError(request, "400 Bad Request", "Upload failed");
     }
-    std::remove(SplashImage::kPath);
-    if (std::rename(SplashImage::kTemporaryPath, SplashImage::kPath) != 0)
+    if (!replaceFile(SplashImage::kTemporaryPath, SplashImage::kPath,
+                     SplashImage::kBackupPath))
         return sendError(request, "500 Internal Server Error", "Cannot write the card");
     return httpd_resp_sendstr(request, "{\"saved\":true}");
 }
@@ -431,7 +468,9 @@ esp_err_t ConfigPortal::handleLayoutImage(httpd_req_t* request) {
 }
 
 esp_err_t ConfigPortal::handleSplashDelete(httpd_req_t* request) {
-    std::remove(SplashImage::kPath);
+    if (std::remove(SplashImage::kPath) != 0 && errno != ENOENT)
+        return sendError(request, "500 Internal Server Error", "Cannot remove the image");
+    std::remove(SplashImage::kBackupPath);
     return httpd_resp_sendstr(request, "{\"deleted\":true}");
 }
 
@@ -491,7 +530,8 @@ esp_err_t ConfigPortal::handleBackupSave(httpd_req_t* request) {
     std::snprintf(path, sizeof(path), "%s/%s", kBackupDirectory, name);
     JsonDocument document(LargeAllocator::instance());
     portal->writeSnapshot(document);
-    FILE* file = std::fopen(path, "w");
+    std::remove(kBackupTemporaryPath);
+    FILE* file = std::fopen(kBackupTemporaryPath, "w");
     if (file == nullptr) return sendError(request, "500 Internal Server Error", "Cannot write the card");
     const std::size_t size = measureJson(document);
     char* text = static_cast<char*>(allocateLarge(size + 1U));
@@ -502,7 +542,10 @@ esp_err_t ConfigPortal::handleBackupSave(httpd_req_t* request) {
     }
     releaseLarge(text);
     ok = std::fclose(file) == 0 && ok;
-    if (!ok) return sendError(request, "500 Internal Server Error", "Cannot write the card");
+    if (!ok || !replaceFile(kBackupTemporaryPath, path)) {
+        std::remove(kBackupTemporaryPath);
+        return sendError(request, "500 Internal Server Error", "Cannot write the card");
+    }
     char json[64];
     std::snprintf(json, sizeof(json), "{\"saved\":\"%s\"}", name);
     return httpd_resp_sendstr(request, json);

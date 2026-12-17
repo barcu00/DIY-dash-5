@@ -10,6 +10,7 @@
 namespace SplashImage {
 constexpr const char* kPath = "/sdcard/splash.bin";
 constexpr const char* kTemporaryPath = "/sdcard/splash.tmp";
+constexpr const char* kBackupPath = "/sdcard/splash.bak";
 constexpr uint16_t kWidth = 800U;
 constexpr uint16_t kHeight = 480U;
 constexpr std::size_t kHeaderBytes = 8U;
