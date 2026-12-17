@@ -33,6 +33,28 @@ LargeAllocator* LargeAllocator::instance() {
 namespace {
 const char* pageKey(PageId page) { return page == PageId::Dash ? "dash" : "track"; }
 
+constexpr uint32_t kFirstSchemaWithRemovedModernLayout = 8U;
+constexpr uint32_t kLastSchemaWithRemovedModernLayout = 11U;
+constexpr unsigned kRemovedModernLayout = 5U;
+
+bool usesLegacyLayoutOrder(uint32_t schema) {
+    return schema >= kFirstSchemaWithRemovedModernLayout &&
+           schema <= kLastSchemaWithRemovedModernLayout;
+}
+
+bool migrateLayoutIndex(unsigned stored, PageId page, bool legacy,
+                        DashboardLayout& layout) {
+    if (legacy && stored == kRemovedModernLayout) {
+        layout = page == PageId::Track ? DashboardLayout::ClassicTrack
+                                       : DashboardLayout::ClassicDash;
+        return true;
+    }
+    if (legacy && stored > kRemovedModernLayout) --stored;
+    if (stored >= kDashboardLayoutCount) return false;
+    layout = static_cast<DashboardLayout>(stored);
+    return true;
+}
+
 void writeTile(const TileConfig& tile, JsonObject out) {
     out["p"] = static_cast<unsigned>(tile.parameter);
     out["v"] = tile.visible;
@@ -151,6 +173,13 @@ void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDo
 bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& logging,
                     char* error, std::size_t capacity) {
     if (!source.is<JsonObjectConst>()) return fail(error, capacity, "Expected a JSON object");
+    uint32_t schema = AppConfig::kSchemaVersion;
+    if (source["schema"].is<unsigned>()) {
+        schema = source["schema"].as<uint32_t>();
+        if (schema > AppConfig::kSchemaVersion)
+            return fail(error, capacity, "Settings were created by newer firmware");
+    }
+    const bool legacy_layout_order = usesLegacyLayoutOrder(schema);
     if (source["source"].is<const char*>())
         config.data_source = std::strcmp(source["source"].as<const char*>(), "can") == 0
                                  ? DataSource::Can : DataSource::Demo;
@@ -199,19 +228,24 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
         for (const PageId page : {PageId::Dash, PageId::Track}) {
             JsonVariantConst value = layouts[pageKey(page)];
             if (!value.is<unsigned>()) continue;
-            if (value.as<unsigned>() >= kDashboardLayoutCount) return fail(error, capacity, "Unknown layout");
-            (page == PageId::Dash ? config.dash_layout : config.track_layout) =
-                static_cast<DashboardLayout>(value.as<unsigned>());
+            DashboardLayout migrated{};
+            if (!migrateLayoutIndex(value.as<unsigned>(), page, legacy_layout_order, migrated))
+                return fail(error, capacity, "Unknown layout");
+            (page == PageId::Dash ? config.dash_layout : config.track_layout) = migrated;
         }
     }
     JsonVariantConst banks = source["banks"];
     if (banks.is<JsonObjectConst>()) {
         for (const PageId page : {PageId::Dash, PageId::Track}) {
             JsonArrayConst page_banks = banks[pageKey(page)].as<JsonArrayConst>();
-            std::size_t layout = 0U;
+            std::size_t stored_layout = 0U;
             for (JsonVariantConst tiles : page_banks) {
+                const std::size_t source_layout = stored_layout++;
+                if (legacy_layout_order && source_layout == kRemovedModernLayout) continue;
+                const std::size_t layout = legacy_layout_order && source_layout > kRemovedModernLayout
+                                               ? source_layout - 1U : source_layout;
                 if (layout >= kDashboardLayoutCount) break;
-                auto bank = layoutTiles(config, page, static_cast<DashboardLayout>(layout++));
+                auto bank = layoutTiles(config, page, static_cast<DashboardLayout>(layout));
                 std::size_t slot = 0U;
                 for (JsonVariantConst tile : tiles.as<JsonArrayConst>()) {
                     if (slot >= bank.size()) break;
@@ -301,6 +335,11 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
         entry["id"] = item->id;
         entry["name"] = item->name;
         entry["bitrate"] = item->default_bitrate;
+        entry["verification"] = item->verification == CanProfileVerification::Verified
+                                      ? "verified" : "experimental";
+        entry["transmits"] = item->uds != nullptr;
+        entry["protocol"] = item->protocol_version != nullptr ? item->protocol_version : "";
+        entry["note"] = item->provenance_note != nullptr ? item->provenance_note : "";
     }
 }
 

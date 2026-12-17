@@ -47,6 +47,8 @@ td input:not([type=checkbox]),td select{width:100%;min-width:64px;padding:4px 5p
 select.param{min-width:160px}.n{font-variant-numeric:tabular-nums}
 .note{border-left:3px solid var(--accent);padding:6px 10px;background:var(--panel2);border-radius:4px;font-size:13px;color:var(--muted)}
 .note.warn{border-color:var(--warn)}
+.badge{display:inline-block;width:max-content;border:1px solid var(--line);border-radius:999px;padding:2px 7px;font-size:11px;letter-spacing:.04em;color:var(--muted)}
+.badge.warn{border-color:var(--warn);color:var(--warn)}.badge.active{border-color:var(--red);color:var(--red)}
 #save{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap}
 #msg.err{color:var(--red)}#msg.ok{color:var(--ok)}#msg.dirty{color:var(--warn)}
 [hidden]{display:none!important}
@@ -137,9 +139,18 @@ function engineChoice(box){
    el('div',{className:'card'+(C.source==='demo'?' on':''),on:['click',()=>{C.source='demo';changed();render()}]},el('b',{},'Demo data'),el('span',{className:'muted small'},'Moving test values. Good for trying the screens.')),
    el('div',{className:'card'+(C.source==='can'?' on':''),on:['click',()=>{C.source='can';changed();render()}]},el('b',{},'My car / ECU (CAN)'),el('span',{className:'muted small'},'Live values from the engine computer over CAN.'))));
  if(C.source!=='can')return;
- box.append(el('h3',{},'Which ECU do you have?'),el('div',{className:'cards'},...K.profiles.map(p=>el('div',{className:'card'+(C.can.profile===p.id?' on':''),
-  on:['click',()=>{C.can.profile=p.id;C.can.bitrate=p.bitrate;changed();render()}]},el('b',{},p.name),el('span',{className:'muted small'},p.bitrate/1000+' kbit/s'+(p.id==='custom'?' - your own definition':''))))),
-  el('p',{className:'note'},'The CAN bus speed is set to match the ECU. The ECU must send its CAN data stream (see its manual).'));
+ const choose=p=>{if(p.transmits&&C.can.profile!==p.id&&!confirm('This experimental profile actively sends diagnostic requests to the ECU. Use it only with the correct vehicle. Continue?'))return;
+  C.can.profile=p.id;C.can.bitrate=p.bitrate;changed();render()};
+ const cards=K.profiles.map(p=>el('div',{className:'card'+(C.can.profile===p.id?' on':''),on:['click',()=>choose(p)]},
+  el('b',{},p.name),el('span',{className:'muted small'},p.bitrate/1000+' kbit/s'+(p.id==='custom'?' - your own definition':'')),
+  p.verification==='experimental'?el('span',{className:'badge warn'},'EXPERIMENTAL'):null,
+  p.transmits?el('span',{className:'badge active'},'ACTIVE ECU POLLING'):null,
+  p.note?el('span',{className:'muted small'},p.note):null));
+ const selected=K.profiles.find(p=>p.id===C.can.profile);
+ box.append(el('h3',{},'Which ECU do you have?'),el('div',{className:'cards'},...cards),
+  el('p',{className:'note'+(selected&&selected.transmits?' warn':'')},selected&&selected.transmits?
+   'This profile transmits diagnostic requests through the OBD/CAN connection. It is not listen-only.':
+   'The CAN bus speed is set to match the ECU. The ECU must send its CAN data stream (see its manual).'));
 }
 function viewEngine(v){
  const box=el('section');v.append(box);engineChoice(box);
