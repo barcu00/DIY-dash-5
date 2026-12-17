@@ -1144,6 +1144,21 @@ void test_schema_v12_migration_keeps_settings_and_turns_can_ack_off() {
                             static_cast<uint8_t>(repository.load(reloaded)));
 }
 
+void test_schema14_preserves_mapping_and_clears_tile_padding() {
+    static AppConfig old;
+    AppConfig::setDefaults(old);
+    old.schema_version = 14;
+    old.mapping.offset = 32;
+    old.track_tiles[1].can_source = 2;
+    static MemoryBackend backend;
+    TEST_ASSERT_TRUE(backend.write(&old, offsetof(AppConfig, bus)));
+    ConfigRepository repo(backend);
+    static AppConfig loaded;
+    TEST_ASSERT_TRUE(repo.load(loaded) == LoadResult::Migrated);
+    TEST_ASSERT_EQUAL_INT(32, loaded.mapping.offset);
+    TEST_ASSERT_EQUAL_UINT8(0, loaded.track_tiles[1].can_source);
+}
+
 void test_schema13_migration_preserves_ack() {
     static AppConfig old;
     AppConfig::setDefaults(old);
@@ -1177,6 +1192,7 @@ void test_can_ack_round_trips_in_schema_13() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_schema14_preserves_mapping_and_clears_tile_padding);
     RUN_TEST(test_schema13_migration_preserves_ack);
     RUN_TEST(test_schema_v12_migration_keeps_settings_and_turns_can_ack_off);
     RUN_TEST(test_can_ack_round_trips_in_schema_13);

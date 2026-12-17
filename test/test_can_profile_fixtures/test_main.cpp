@@ -4,6 +4,8 @@
 
 #include "ecu/can_profile_registry.h"
 #include "ecu/ecu_can_decoder.h"
+#include "ecu/can_pair.h"
+#include "ecu/can_monitor.h"
 
 namespace {
 void assertValue(const VehicleState& state, ParameterId parameter,
@@ -21,6 +23,55 @@ VehicleState decode(const char* profile_id, const CanFrame& frame) {
     return state;
 }
 }  // namespace
+
+void test_dual_sources_and_monitor() {
+    auto c = AppConfig::defaults();
+    std::strcpy(c.bus.chassis.data(), "bmw_e90_can");
+    std::strcpy(c.can.profile_id.data(), "ecumaster_emu_black");
+    c.bus.mode = 1;
+    CanPair pair;
+    TEST_ASSERT_NULL(pair.configure(c));
+    TEST_ASSERT_NOT_NULL(pair.profile());
+    CanFrame a{0xaa,8,{0,0,0,0,0xe0,0x2e},false,false};
+    CanFrame b{0x600,8,{0x40,0x1f,100,25,250,0,0,0},false,false};
+    VehicleState merged;
+    TEST_ASSERT_EQUAL(1, pair.accept(a, 100));
+    TEST_ASSERT_EQUAL(2, pair.accept(b, 101));
+    pair.merge(102, merged);
+    assertValue(merged, ParameterId::Rpm, 3000);
+    assertValue(pair.ecu, ParameterId::Rpm, 8000);
+    assertValue(merged, ParameterId::Map, 2.5);
+    c.bus.priority = 2;
+    TEST_ASSERT_NULL(pair.configure(c));
+    pair.accept(a, 100); pair.accept(b, 101);
+    pair.merge(102, merged);
+    assertValue(merged, ParameterId::Rpm, 8000);
+    pair.accept(a, 2400);
+    pair.merge(2400, merged);
+    assertValue(merged, ParameterId::Rpm, 3000);
+    TEST_ASSERT_FALSE(pair.ecu.get(ParameterId::Rpm).valid);
+    c.mapping.offset = 0xaa - 0x600;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    c.mapping = {};
+    c.can.bitrate = 1000000;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    c.can.bitrate = 500000;
+    std::strcpy(c.can.profile_id.data(), "bmw_b58_obd");
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    c.bus.mode = 3;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    std::strcpy(c.bus.chassis.data(), "none");
+    TEST_ASSERT_NULL(pair.configure(c));
+    CanMonitor mon;
+    mon.observe(a, 1, 100);
+    mon.observe(a, 1, 110);
+    a.extended = true;
+    mon.observe(a, 0, 120);
+    TEST_ASSERT_EQUAL(2, mon.used);
+    TEST_ASSERT_EQUAL(2, mon.rows[0].count);
+    TEST_ASSERT_EQUAL(100, mon.rows[0].hz(125));
+    TEST_ASSERT_EQUAL(0, mon.rows[0].hz(3000));
+}
 
 void test_mapping_and_bmw_chassis() {
     const auto* p = CanProfileRegistry::find("ecumaster_emu_black");
@@ -734,6 +785,7 @@ void test_bmw_f30_diesel_limits_rpm_range() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_dual_sources_and_monitor);
     RUN_TEST(test_mapping_and_bmw_chassis);
     RUN_TEST(test_ecumaster_core_frames_decode_to_native_units);
     RUN_TEST(test_ecumaster_extended_engine_channels_decode_to_native_units);

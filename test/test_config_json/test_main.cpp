@@ -15,6 +15,10 @@ void test_round_trip_keeps_every_bank_and_setting() {
     config.units.pressure = PressureUnit::Psi;
     config.dash_layout = DashboardLayout::AnalogTwin;
     config.can_ack = true;
+    config.bus.mode = 1;
+    config.bus.priority = 2;
+    std::strcpy(config.bus.chassis.data(), "bmw_e90_can");
+    config.dash_tiles[0].can_source = 1;
     std::strcpy(config.can.profile_id.data(), "ecumaster_emu_black");
     config.mapping.offset = -256;
     config.mapping.count = 1;
@@ -35,6 +39,9 @@ void test_round_trip_keeps_every_bank_and_setting() {
     TEST_ASSERT_TRUE(readConfigJson(document.as<JsonVariantConst>(), loaded, loaded_logging, error, sizeof(error)));
     TEST_ASSERT_TRUE(loaded.validate().valid);
     TEST_ASSERT_EQUAL_INT(-256, loaded.mapping.offset);
+    TEST_ASSERT_EQUAL_STRING("bmw_e90_can", loaded.bus.chassis.data());
+    TEST_ASSERT_EQUAL_UINT8(2, loaded.bus.priority);
+    TEST_ASSERT_EQUAL_UINT8(1, loaded.dash_tiles[0].can_source);
     TEST_ASSERT_EQUAL_UINT32(CanIdMapping::Disabled, loaded.mapping.rules[0].target);
     TEST_ASSERT_EQUAL(PressureUnit::Psi, loaded.units.pressure);
     TEST_ASSERT_EQUAL(DashboardLayout::AnalogTwin, loaded.dash_layout);
