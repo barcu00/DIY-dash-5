@@ -106,6 +106,9 @@ $('#m-simple').onclick=()=>{adv=false;try{localStorage.setItem('dd-adv','0')}cat
 $('#m-adv').onclick=()=>{adv=true;try{localStorage.setItem('dd-adv','1')}catch(e){}render()};
 function mb(b){return b>=1e9?(b/1e9).toFixed(1)+' GB':(b/1048576).toFixed(1)+' MB'}
 function profileName(id){const p=K.profiles.find(x=>x.id===id);return p?p.name:'none'}
+function confirmConfigReplacement(config,label){const p=config&&config.can?K.profiles.find(x=>x.id===config.can.profile):null;
+ if(p&&p.transmits&&!confirm(label+' selects '+p.name+', which actively sends diagnostic requests to the ECU. Continue?'))return false;
+ return confirm(label+' Current settings are replaced.');}
 // ---------- Home ----------
 function viewHome(v){
  v.append(el('section',{},el('h2',{},'Welcome'),
@@ -284,12 +287,13 @@ function viewFiles(v){
    el('div',{className:'row'},el('button',{on:['click',async()=>{try{const x=await api('/api/backup',{method:'POST'});msg('Saved '+x.saved+' on the card','ok');render()}catch(e){msg(e.message||'Backup failed','err')}}]},'Save backup on the TF card'),
    el('a',{className:'b',href:'/api/config?download=1',download:'diy-dash-config.json'},'Download settings file')),
   fileTable('/api/backups',f=>[el('td',{},el('a',{className:'b',href:'/backups/'+f.name,download:f.name},'Download')),
-    el('td',{},el('button',{on:['click',async()=>{if(!confirm('Restore '+f.name+'? Current settings are replaced.'))return;try{await api('/api/restore/'+f.name,{method:'POST'});await loadAll();msg('Restored '+f.name,'ok')}catch(e){msg(e.message||'Restore failed','err')}}]},'Restore'))]),
+    el('td',{},el('button',{on:['click',async()=>{try{const incoming=await api('/backups/'+f.name);if(!confirmConfigReplacement(incoming,'Restore '+f.name+'?'))return;await api('/api/restore/'+f.name,{method:'POST'});await loadAll();msg('Restored '+f.name,'ok')}catch(e){msg(e.message||'Restore failed','err')}}]},'Restore'))]),
   restoreUpload()));
 }
 function restoreUpload(){const file=el('input',{type:'file',accept:'.json,.jsn,application/json'});
  return el('div',{className:'row'},el('span',{className:'muted'},'Load a settings file:'),file,el('button',{on:['click',async()=>{if(!file.files.length)return msg('Choose a file first','err');
-   if(!confirm('Load this file and replace the current settings?'))return;try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.files[0].text()});await loadAll();msg('Settings loaded and saved','ok')}catch(e){msg(e.message||'Load failed','err')}}]},'Load and save'))}
+   const text=await file.files[0].text();let incoming;try{incoming=JSON.parse(text)}catch(e){return msg('The selected file is not valid JSON','err')}
+   if(!confirmConfigReplacement(incoming,'Load the selected file?'))return;try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:text});await loadAll();msg('Settings loaded and saved','ok')}catch(e){msg(e.message||'Load failed','err')}}]},'Load and save'))}
 // ---------- Custom CAN (advanced) ----------
 function hex(obj,key){return el('input',{value:Number(obj[key]).toString(16).toUpperCase(),size:8,on:['input',e=>{const n=parseInt(e.target.value,16);if(!isNaN(n)){obj[key]=n;changed()}}]})}
 function newSignal(){return {id:0x100,ext:false,dlc:8,p:0,byte:0,type:0,big:false,flag:false,bit:0,inv:false,timeout:500,scale:1,offset:0,min:-100000,max:100000}}
@@ -323,7 +327,7 @@ async function loadAll(){const [c,k,s]=await Promise.all([api('/api/config'),api
  C=c;K=k;S=s;saved=JSON.stringify(C);render();dirty()}
 async function save(){msg('Saving...');try{await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(C)});
  await loadAll();msg('Saved. Press EXIT CONFIG on the dash to see the changes.','ok')}
- catch(e){msg('Dash not reachable - check the Wi-Fi connection','err')}}
+ catch(e){msg(e.message||'Dash not reachable - check the Wi-Fi connection','err')}}
 window.addEventListener('beforeunload',e=>{if(C&&JSON.stringify(C)!==saved){e.preventDefault();e.returnValue=''}});
 loadAll().catch(()=>msg('Dash not reachable - check the Wi-Fi connection','err'));
 </script></body></html>)HTML";

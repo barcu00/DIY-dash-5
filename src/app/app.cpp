@@ -8,6 +8,7 @@
 #include "settings/nvs_custom_profile_store.h"
 #include "settings/nvs_log_settings_store.h"
 #include "settings/web_config_transaction.h"
+#include "settings/nvs_web_transaction_store.h"
 #include "storage/sd_log_sink.h"
 #include "storage/splash_image.h"
 
@@ -44,6 +45,24 @@ private:
 #endif
 
 bool App::begin() {
+    // Complete a Web CONFIG transaction interrupted by power loss before
+    // loading any of its individual records.
+    if (WebConfigJournal* journal = createLarge<WebConfigJournal>()) {
+        NvsWebTransactionStore transaction_store;
+        if (transaction_store.load(*journal)) {
+            bool recovered = NvsLogSettingsStore{}.save(journal->logging);
+            if (journal->touches_custom)
+                recovered = NvsCustomProfileStore{}.save(journal->custom) && recovered;
+            AppConfig* verified = createLarge<AppConfig>();
+            recovered = verified != nullptr &&
+                        config_repository_.saveCandidate(journal->config, *verified) && recovered;
+            destroyLarge(verified);
+            if (recovered) (void)transaction_store.clear();
+            Serial.printf("[WIFI] pending settings transaction %s\n",
+                          recovered ? "recovered" : "recovery failed");
+        }
+        destroyLarge(journal);
+    }
     config_repository_.load(config_);
     if (!board_.begin()) {
         Serial.println("[DIY Dash] FATAL: display subsystem unavailable");
@@ -244,6 +263,13 @@ void App::showSplash() {
     if (!ok) {
         releaseLarge(splash_pixels_);
         splash_pixels_ = nullptr;
+        if (access(SplashImage::kBackupPath, F_OK) == 0) {
+            std::remove(SplashImage::kPath);
+            if (std::rename(SplashImage::kBackupPath, SplashImage::kPath) == 0) {
+                showSplash();
+                return;
+            }
+        }
         Serial.println("[DIY Dash] start image on the card is not valid");
         return;
     }
@@ -336,10 +362,14 @@ void App::applyWebChange(uint32_t now_ms) {
     const CustomCanProfile* custom = nullptr;
     const AppConfig* candidate = portal_->takeChange(logging, custom);
     if (candidate == nullptr) return;
-    WebConfigRollbackState previous{};
-    previous.config = config_;
-    previous.has_logging = NvsLogSettingsStore{}.load(previous.logging);
-    previous.has_custom = NvsCustomProfileStore{}.load(previous.custom);
+    WebConfigRollbackState* previous = createLarge<WebConfigRollbackState>();
+    if (previous == nullptr) {
+        portal_->completeChange(false);
+        return;
+    }
+    previous->config = config_;
+    previous->has_logging = NvsLogSettingsStore{}.load(previous->logging);
+    previous->has_custom = NvsCustomProfileStore{}.load(previous->custom);
 
     // Build the decoder view before touching NVS. It becomes visible only
     // after all three records have been persisted successfully.
@@ -351,8 +381,10 @@ void App::applyWebChange(uint32_t now_ms) {
                 validateCustomProfile(*custom, nullptr, 0U) && next_custom->build(*custom);
     }
     AppWebConfigStore store(config_repository_, config_);
+    NvsWebTransactionStore journal;
+    ready = ready && journal.save(*candidate, logging, custom);
     const WebConfigTransactionResult transaction = ready
-        ? commitWebConfigTransaction(store, *candidate, logging, custom, previous)
+        ? commitWebConfigTransaction(store, *candidate, logging, custom, *previous)
         : WebConfigTransactionResult{};
     const bool saved = transaction.saved;
     if (saved) {
@@ -372,6 +404,8 @@ void App::applyWebChange(uint32_t now_ms) {
         web_config_changed_ = true;
     }
     destroyLarge(next_custom);
+    if (transaction.saved || transaction.rollback_complete) (void)journal.clear();
+    destroyLarge(previous);
     if (!transaction.rollback_complete)
         Serial.println("[WIFI] CRITICAL: settings rollback incomplete");
     racechrono_runtime_.setEnabled(false, now_ms);  // BLE stays off in CONFIG
