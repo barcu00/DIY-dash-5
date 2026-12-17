@@ -77,6 +77,44 @@ void test_rejects_unknown_profile_layout_and_parameter() {
     }
 }
 
+void test_schema_11_layout_and_banks_are_migrated() {
+    static AppConfig config;
+    AppConfig::setDefaults(config);
+    JsonDocument document;
+    deserializeJson(document,
+        "{\"schema\":11,\"layouts\":{\"dash\":6},"
+        "\"banks\":{\"dash\":[[],[],[],[],[],[{\"p\":0}],"
+        "[{\"p\":23}]]}}"
+    );
+    LogSettings logging;
+    char error[96] = "";
+
+    TEST_ASSERT_TRUE(readConfigJson(document.as<JsonVariantConst>(), config, logging,
+                                    error, sizeof(error)));
+    TEST_ASSERT_EQUAL(DashboardLayout::OemSport, config.dash_layout);
+    TEST_ASSERT_EQUAL(ParameterId::Egt1,
+        layoutTiles(config, PageId::Dash, DashboardLayout::OemSport)[0].parameter);
+}
+
+void test_future_schema_is_rejected_but_partial_documents_remain_supported() {
+    static AppConfig config;
+    AppConfig::setDefaults(config);
+    LogSettings logging;
+    char error[96] = "";
+    JsonDocument future;
+    future["schema"] = AppConfig::kSchemaVersion + 1U;
+    future["brightness"] = 60U;
+    TEST_ASSERT_FALSE(readConfigJson(future.as<JsonVariantConst>(), config, logging,
+                                     error, sizeof(error)));
+    TEST_ASSERT_TRUE(std::strstr(error, "newer") != nullptr);
+
+    JsonDocument partial;
+    partial["brightness"] = 60U;
+    TEST_ASSERT_TRUE(readConfigJson(partial.as<JsonVariantConst>(), config, logging,
+                                    error, sizeof(error)));
+    TEST_ASSERT_EQUAL_UINT8(60U, config.brightness_percent);
+}
+
 void test_catalog_lists_every_parameter_layout_and_profile() {
     static AppConfig config;
     AppConfig::setDefaults(config);
@@ -98,6 +136,14 @@ void test_catalog_lists_every_parameter_layout_and_profile() {
         }
     }
     TEST_ASSERT_EQUAL_STRING("ODO", document["parameters"][static_cast<unsigned>(ParameterId::Odometer)]["source"].as<const char*>());
+    bool found_active_profile = false;
+    for (JsonObjectConst profile : document["profiles"].as<JsonArrayConst>()) {
+        TEST_ASSERT_TRUE(profile["verification"].is<const char*>());
+        TEST_ASSERT_TRUE(profile["transmits"].is<bool>());
+        TEST_ASSERT_TRUE(profile["note"].is<const char*>());
+        if (profile["transmits"].as<bool>()) found_active_profile = true;
+    }
+    TEST_ASSERT_TRUE(found_active_profile);
 }
 
 int main(int, char**) {
@@ -105,6 +151,8 @@ int main(int, char**) {
     RUN_TEST(test_round_trip_keeps_every_bank_and_setting);
     RUN_TEST(test_partial_document_changes_only_given_fields);
     RUN_TEST(test_rejects_unknown_profile_layout_and_parameter);
+    RUN_TEST(test_schema_11_layout_and_banks_are_migrated);
+    RUN_TEST(test_future_schema_is_rejected_but_partial_documents_remain_supported);
     RUN_TEST(test_catalog_lists_every_parameter_layout_and_profile);
     return UNITY_END();
 }
