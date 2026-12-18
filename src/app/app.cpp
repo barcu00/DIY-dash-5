@@ -217,7 +217,7 @@ void App::serviceConfigCommit(uint32_t now_ms) {
     const uint32_t revision = commit->revision;
     const bool saved = commit->kind == ConfigCommitKind::FactoryReset
                            ? config_repository_.reset(config_)
-                           : config_repository_.saveCandidate(
+                           : !busError(commit->candidate) && config_repository_.saveCandidate(
                                  commit->candidate, config_);
     if (saved && reconfigure) {
         const bool configure_engine =

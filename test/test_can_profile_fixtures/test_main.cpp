@@ -62,6 +62,16 @@ void test_dual_sources_and_monitor() {
     TEST_ASSERT_NOT_NULL(pair.configure(c));
     std::strcpy(c.bus.chassis.data(), "none");
     TEST_ASSERT_NULL(pair.configure(c));
+    c.bus.mode=1;
+    std::strcpy(c.bus.chassis.data(),"bmw_e46_can");
+    std::strcpy(c.can.profile_id.data(),"bmw_ms43_stock");
+    TEST_ASSERT_NULL(pair.configure(c));
+    CanFrame stock{0x316,8,{0,0,0,0x4b},false,false};
+    TEST_ASSERT_EQUAL(4,pair.accept(stock,1));
+    assertValue(pair.chassis,ParameterId::Rpm,3000);
+    assertValue(pair.ecu,ParameterId::Rpm,3000);
+    c.mapping.offset=0x13;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
     CanMonitor mon;
     mon.observe(a, 1, 100);
     mon.observe(a, 1, 110);
@@ -71,6 +81,12 @@ void test_dual_sources_and_monitor() {
     TEST_ASSERT_EQUAL(2, mon.rows[0].count);
     TEST_ASSERT_EQUAL(100, mon.rows[0].hz(125));
     TEST_ASSERT_EQUAL(0, mon.rows[0].hz(3000));
+    a.extended = false;
+    for (unsigned t=3000; t<=3500; t+=50) {
+        mon.observe(a,1,t);
+        mon.observe(a,1,t);
+    }
+    TEST_ASSERT_EQUAL(40, mon.rows[0].hz(3500));
 }
 
 void test_mapping_and_bmw_chassis() {

@@ -275,8 +275,6 @@ private:
     bool monitor_channels_ = false;
     lv_obj_t* monitor_rows_[7]{};
     lv_obj_t* monitor_header_ = nullptr;
-    lv_obj_t* profile_dropdown_ = nullptr;
-    lv_obj_t* profile_recommendation_ = nullptr;
     lv_obj_t* bitrate_dropdown_ = nullptr;
     lv_obj_t* can_timeout_ = nullptr;
     RaceChronoSettingsModel racechrono_settings_{};

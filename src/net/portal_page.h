@@ -89,7 +89,7 @@ function unum(obj,key,pid,delta){const c=conv(pid);const show=v=>round(delta?v*c
  const i=el('input',{type:'number',step:'any',value:show(obj[key]),on:['input',e=>{const v=Number(e.target.value);obj[key]=delta?v/c.k:(v-c.o)/c.k;changed()}]});
  return el('span',{className:'row'},i,el('span',{className:'muted'},c.unit))}
 function pname(id){const p=K.parameters[id];return p?p.short:'?'}
-function sourceName(t){return {CAN:'From your ECU',DEMO:'Demo data',RC:'RaceChrono phone app',ODO:'Odometer','N/A':'Not provided now'}[t]||t}
+function sourceName(t){return {CAN:'From chassis or ECU',DEMO:'Demo data',RC:'RaceChrono phone app',ODO:'Odometer','N/A':'Not provided now'}[t]||t}
 function paramOptions(){const groups={};for(const p of K.parameters)(groups[p.source]=groups[p.source]||[]).push([p.id,p.short+'  -  '+p.name]);
  return ['CAN','DEMO','RC','ODO','N/A'].filter(g=>groups[g]).map(g=>({group:sourceName(g),items:groups[g]}))}
 const PRESETS={'OIL PRESS':['Low oil pressure',true,1.0,0.2],'COOLANT':['Hot coolant',false,105,3],'OIL TEMP':['Hot oil',false,125,3],
@@ -149,7 +149,7 @@ function engineChoice(box){
  const modes=[[1,'Direct PT-CAN'],[2,'Direct ECU CAN'],[3,'OBD / Diagnostics (TX)'],[4,'Custom CAN']];
  if(!c.mode)modes.unshift([0,'Single (legacy)']);
  const clear=()=>{c.profile='none';c.offset=0;c.rules=[]};
- const allow=p=>!c.mode||(c.mode===3?p.transmits:c.mode===4?p.id==='custom':!p.chassis&&!p.transmits&&p.id!=='custom');
+ const allow=p=>!c.mode?p.id===c.profile:(c.mode===3?p.transmits:c.mode===4?p.id==='custom':!p.chassis&&!p.transmits&&p.id!=='custom');
  box.append(el('div',{className:'grid'},
  field('Connection',sel(c,'mode',modes,()=>{clear();c.chassis='none';c.bitrate=500000;c.ack=false;render()})),
  both?field('Chassis',sel(c,'chassis',[['none','OFF'],...chassis.map(p=>[p.id,p.name])],()=>{if(c.chassis!=='none')c.bitrate=500000;render()})):null,
@@ -187,7 +187,8 @@ function canMapping(v){
  for(const source of new Set(p.frames)){
   const ext=source>=2147483648,id=source&0x1fffffff,r=c.rules.find(x=>x.source===source),n=r?r.target:id+c.offset;
   const disabled=r&&n===off,key=ext+'-'+n;
-  const bad=!disabled&&(n<0||n>(ext?0x1fffffff:0x7ff)||used.has(key));if(!disabled)used.add(key);
+  const shared=c.chassis==='bmw_e46_can'&&c.profile==='bmw_ms43_stock'&&id===n;
+  const bad=!disabled&&(n<0||n>(ext?0x1fffffff:0x7ff)||(used.has(key)&&!shared));if(!disabled)used.add(key);
   function set(target){c.rules=c.rules.filter(x=>x.source!==source);if(target!=null)c.rules.push({source,target})}
   const row=el('div',{},el('b',{},hex(id)+(ext?' EXT':'')+' → '+(disabled?'OFF':hex(n))+(bad?' INVALID':'')));
   if(!disabled)row.append(input(hex(n),set));
@@ -200,7 +201,7 @@ function canMapping(v){
 function monitorView(v){
  const details=el('details'),head=el('summary',{},'CAN monitor · saved configuration'),out=el('div');
  details.append(head,out);v.append(el('section',{},details));
- let busy=false;
+ let busy=false,timer;
  async function refresh(){
   if(!details.open||!details.isConnected||busy)return;
   busy=true;
@@ -213,12 +214,12 @@ function monitorView(v){
    list.append(el('p',{},'Received '+m.total+' · Untracked '+m.overflow));
    const table=el('table',{},el('tr',{},...['ID','DLC','Hz','RX','Match','Age ms'].map(x=>el('th',{},x))));
    for(const [id,ext,dlc,count,hz,tag,age] of m.rows)
-    table.append(el('tr',{},...['0x'+id.toString(16).toUpperCase()+(ext?' EXT':''),dlc,hz,count,['—','Chassis','ECU','OBD'][tag],age].map(x=>el('td',{},String(x)))));
+    table.append(el('tr',{},...['0x'+id.toString(16).toUpperCase()+(ext?' EXT':''),dlc,hz,count,['—','Chassis','ECU','OBD','Shared'][tag],age].map(x=>el('td',{},String(x)))));
    list.append(table);out.replaceChildren(list)
   }catch(e){out.textContent=e.message}
-  finally{busy=false;if(details.open&&details.isConnected)setTimeout(refresh,1000)}
+  finally{busy=false;if(details.open&&details.isConnected)timer=setTimeout(refresh,1000)}
  }
- details.ontoggle=()=>{if(details.open)refresh()}
+ details.ontoggle=()=>{clearTimeout(timer);if(details.open)refresh()}
 }
 function viewEngine(v){
  const box=el('section');v.append(box);engineChoice(box);

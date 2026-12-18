@@ -315,6 +315,11 @@ flags show `UNAVAILABLE` and never retain the active color.
 
 ## CAN profiles
 
+Open **Settings → Data & CAN → Sources** to pair a chassis with a passive
+ECU stream on the same bus. Select **Monitor** for frame rates and active
+channels. The [connection guide](docs/bmw-can.md) explains priorities,
+tile source selection, shared stock frames and diagnostic restrictions.
+
 Open **Settings → Data & CAN → CAN RX IDs** to shift incoming broadcast
 IDs in hexadecimal, disable a frame or restore defaults. In **Web Config →
 Engine → Advanced** you can also enter a base ID for supported streams and

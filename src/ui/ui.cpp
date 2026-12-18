@@ -165,8 +165,6 @@ void Ui::clearSettingsWidgets() {
     brightness_value_ = nullptr;
     trend_window_dropdown_ = nullptr;
     source_dropdown_ = nullptr;
-    profile_dropdown_ = nullptr;
-    profile_recommendation_ = nullptr;
     bitrate_dropdown_ = nullptr;
     can_timeout_ = nullptr;
     racechrono_enabled_ = nullptr;
@@ -420,7 +418,10 @@ void Ui::createSources(lv_obj_t* panel) {
         lv_obj_add_event_cb(d,sourceEvent,LV_EVENT_VALUE_CHANGED,reinterpret_cast<void*>(code));
         return d;
     };
-    dropdown("CONNECTION",24,14,"Single (legacy)\nDirect PT-CAN\nDirect ECU CAN\nOBD / Diagnostics (TX)\nCustom CAN",c.bus.mode,1);
+    const char* modes="Direct PT-CAN\nDirect ECU CAN\nOBD / Diagnostics (TX)\nCustom CAN";
+    dropdown("CONNECTION",24,14,c.bus.mode ? modes :
+        "Single (legacy)\nDirect PT-CAN\nDirect ECU CAN\nOBD / Diagnostics (TX)\nCustom CAN",
+        c.bus.mode ? c.bus.mode-1 : 0,1);
     dropdown("DATA PRIORITY",394,14,"Automatic\nChassis first\nECU first",c.bus.priority,2);
     for (int side=0;side<2;++side) {
         char options[1024]="OFF";
@@ -428,6 +429,7 @@ void Ui::createSources(lv_obj_t* panel) {
         for (size_t i=0;i<CanProfileRegistry::count();++i) {
             const auto* p=CanProfileRegistry::at(i);
             if (side ? !allowedEcu(p,c.bus.mode) : !chassisProfile(p)) continue;
+            if (side && !c.bus.mode && std::strcmp(p->id,c.can.profile_id.data())) continue;
             const size_t used=std::strlen(options);
             std::snprintf(options+used,sizeof(options)-used,"\n%s%s",p->uds?"TX ":"",p->name);
             ++pos;
@@ -438,7 +440,8 @@ void Ui::createSources(lv_obj_t* panel) {
     }
     const auto* b=CanProfileRegistry::find(c.can.profile_id.data());
     const char* error=busError(c);
-    const char* help=error ? error : c.bus.mode==3 || (b && b->uds) ?
+    const char* help=error ? error : stockE46(CanProfileRegistry::find(c.bus.chassis.data()),b) ?
+        "Shared E46 / MS43 frames. Use one physical transmitter only." : c.bus.mode==3 || (b && b->uds) ?
         "OBD sends active diagnostic requests. Use only with a compatible ECU." :
         b && b->default_bitrate!=c.can.bitrate ?
         "Set the ECU transmitter to the same bitrate as this bus." :
@@ -466,6 +469,7 @@ void Ui::sourceEvent(lv_event_t* e) {
     if (!c) return;
     int pos=code==5 ? 1 : lv_dropdown_get_selected(lv_event_get_target(e));
     if (code==1 || code==5) {
+        if (code==1 && c->bus.mode) ++pos;
         c->bus.mode=pos;
         std::strcpy(c->bus.chassis.data(),"none");
         std::strcpy(c->can.profile_id.data(),"none");
@@ -477,6 +481,7 @@ void Ui::sourceEvent(lv_event_t* e) {
         const CanProfile* p=nullptr;
         for (size_t i=0;pos && i<CanProfileRegistry::count();++i) {
             auto* next=CanProfileRegistry::at(i);
+            if (code==4 && !c->bus.mode && std::strcmp(next->id,c->can.profile_id.data())) continue;
             if (code==3 ? chassisProfile(next) : allowedEcu(next,c->bus.mode))
                 if (--pos==0) p=next;
         }
@@ -526,7 +531,7 @@ void Ui::updateMonitor(const CompositeTelemetryView& v,const CanMonitor& m,uint3
             std::snprintf(line,sizeof(line),"%s     Chassis %s    ECU %s",parameterDescriptor(id).name,x,y);
         } else if (i<count) {
             const auto& r=m.rows[i];
-            const char* tags[]={"Unmatched","Chassis","ECU","OBD"};
+            const char* tags[]={"Unmatched","Chassis","ECU","OBD","Shared"};
             std::snprintf(line,sizeof(line),"0x%lX %s    DLC %u    %lu Hz    RX %lu    %s%s",
                 (unsigned long)r.id,r.ext?"EXT":"STD",unsigned(r.dlc),(unsigned long)r.hz(now),
                 (unsigned long)r.count,tags[r.match],now-r.last>2000?"  stale":"");

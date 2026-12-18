@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "ecu/can_pair.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -294,6 +295,7 @@ void Ui::saveEditor() {
         settings_draft_active_ ? settings_draft_:*config_);
     if(!scratch) {lv_label_set_text(editor_message_,"SAVE FAILED");return;}
     AppConfig& candidate=*scratch;
+    if(const char* why=busError(candidate)) {lv_label_set_text(editor_message_,why);return;}
     if(!editor_.writeCandidate(candidate)) {lv_label_set_text(editor_message_,"Check value ranges");return;}
     commit_model_.markDirty(false);
     if(!commit_model_.queueOnExit(candidate)) {lv_label_set_text(editor_message_,"SAVE FAILED");return;}

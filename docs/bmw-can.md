@@ -1,5 +1,44 @@
 # BMW CAN and receive ID settings
 
+## Combining a chassis and an engine controller
+
+In Settings → Data & CAN, set the source to CAN and open Sources. Web
+Config has the same choices under Engine data. The selection describes
+**one physical CAN interface**. It does not change the vehicle wiring.
+Never connect separate CAN networks together.
+
+| Connection | Selections |
+| --- | --- |
+| Direct PT-CAN | Optional BMW chassis and optional passive ECU stream, including standalone ECUs |
+| Direct ECU CAN | A single passive ECU stream |
+| OBD / Diagnostics | Active requests to the selected ECU, without chassis |
+| Custom CAN | Your custom stream with optional chassis |
+
+A migrated single profile remains available as Single (legacy). Changing
+connection clears both choices, ACK and ECU remapping. New setups start
+in passive PT-CAN mode with no selected profiles. Chassis requires 500 kbit/s.
+For an ECU with a different default, configure its transmitter separately.
+Changing the dash cannot change the ECU bitrate.
+
+Automatic prefers chassis RPM, road speed and wheel speeds, and ECU for
+other parameters. Chassis first and ECU first change this order. A stale
+value falls back to the other valid source. Logger, odometer and shift
+light use the combined stream. A tile can pin one source for its value
+and warning, including when both sources report the same parameter.
+Pinned tiles do not fall back. The logger keeps one column per parameter.
+
+Open Monitor after saving to see the running setup, frame format, DLC,
+estimated frequency, receive counts and decoded source. Channels lists
+active signals by source. The first 96 distinct ID/format pairs are
+tracked, with subsequent untracked frames counted separately. Frequency
+is estimated from received batches and is not a hardware timestamp.
+Web Config refreshes its expanded monitor once per second.
+
+ECU receive offsets leave the chassis untouched. Conflicting IDs block
+saving. E46/E39 CAN11h with MS43 Stock may intentionally decode the
+same original frames from **one** ECU. This exception only applies to
+matching original IDs. Check clutch and running flags against the car.
+
 ## Receive IDs
 
 The dash keeps its built-in signal definitions intact. An offset of +0x100
@@ -16,7 +55,7 @@ Edit custom profile IDs in the custom profile editor.
 
 The current selection and mapping are stored together on exit and in JSON
 backups. Switching ECU profiles clears the mapping. Export a backup before
-switching if you want to reuse it. Schema 14 migrates 12 and 13 with zero
+switching if you want to reuse it. Schema 15 keeps the schema 14 mapping and migrates 12 and 13 with zero
 offset. The JSON fields are can.offset (signed decimal) and can.rules
 (source and target integers, source bit 31 marks extended, target 4294967295
 means disabled).

@@ -17,6 +17,13 @@ inline bool allowedEcu(const CanProfile* p, unsigned mode) {
     return !chassisProfile(p) && !p->uds && std::strcmp(p->id, "custom");
 }
 
+// Two interpretations of the same stock powertrain frames, not two
+// transmitters. Keep both readings separate (e.g. clutch polarity).
+inline bool stockE46(const CanProfile* a,const CanProfile* b) {
+    return a && b && !std::strcmp(a->id,"bmw_e46_can") &&
+           !std::strcmp(b->id,"bmw_ms43_stock");
+}
+
 inline const char* busError(const AppConfig& c, const CanProfile* custom = nullptr) {
     auto* a = CanProfileRegistry::find(c.bus.chassis.data());
     auto* b = CanProfileRegistry::find(c.can.profile_id.data());
@@ -37,7 +44,8 @@ inline const char* busError(const AppConfig& c, const CanProfile* custom = nullp
     for (size_t i=0; i<a->frame_count; ++i)
         for (size_t j=0; j<b->frame_count; ++j)
             if (a->frames[i].extended == b->frames[j].extended &&
-                a->frames[i].can_id == c.mapping.resolve(b->frames[j]))
+                a->frames[i].can_id == c.mapping.resolve(b->frames[j]) &&
+                !(stockE46(a,b) && a->frames[i].can_id == b->frames[j].can_id))
                 return "CAN ID conflict - remap ECU";
     return nullptr;
 }
@@ -50,7 +58,7 @@ struct CanPair {
     CanFrameDefinition frames[40]{};
     uint32_t ttl[2][parameterCount()]{};
     uint8_t priority = 0;
-    bool enabled = false;
+    bool enabled = false, shared = false;
 
     const CanProfile* profile() const { return enabled ? &combined : nullptr; }
 
@@ -64,6 +72,7 @@ struct CanPair {
         auto* a = CanProfileRegistry::find(c.bus.chassis.data());
         auto* b = CanProfileRegistry::find(c.can.profile_id.data());
         if (!a && !b) return nullptr;
+        shared = stockE46(a,b);
         first.selectProfile(a);
         second.selectProfile(b);
         second.setMapping(c.mapping);
@@ -94,8 +103,10 @@ struct CanPair {
 
     uint8_t accept(const CanFrame& f, uint32_t now) {
         if (!enabled) return 0;
-        if (first.decode(f,chassis,now)) return 1;
-        return second.decode(f,ecu,now) ? 2 : 0;
+        const bool ca=first.decode(f,chassis,now);
+        if (ca && !shared) return 1;
+        const bool cb=second.decode(f,ecu,now);
+        return ca ? (cb ? 4 : 1) : (cb ? 2 : 0);
     }
     void merge(uint32_t now, VehicleState& result) {
         chassis.invalidateStale(now,ttl[0]);

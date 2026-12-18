@@ -165,6 +165,7 @@ void AppConfig::setDefaults(AppConfig& config) {
                   "in-place reset relies on a trivial destructor");
     new (&config) AppConfig();
     setProfileId(config.can, "none");
+    config.bus.mode = 1;
 
     config.dash_tiles = {{
         tile(ParameterId::Speed),
