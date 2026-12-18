@@ -106,7 +106,11 @@ each open a separate screen. Open UNITS & TRIP for the odometer.
 Choose Classic, Motorsport, OEM or Stealth under DISPLAY & THEME. Changing
 the background, tile fill, border or accent selects Custom. The sample tile
 previews the result. RESET COLORS restores Classic. Alarm colors stay fixed.
-Web Config offers the same palette under Display.
+Tap a color swatch to choose hue, saturation and brightness or enter six HEX
+digits. APPLY updates the preview, CANCEL discards the current edit, and UNDO
+returns to the color at opening. Leave the category to save. Web Config offers
+color pickers and HEX inputs under Display. RGB values survive export and
+import. The LCD renders them at RGB565 precision.
 
 In LOGGING, enable AUTO START and select A only, A AND B or A OR B.
 Use EDIT A and EDIT B to select each signal, comparison and threshold.

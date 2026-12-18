@@ -1,14 +1,21 @@
 #pragma once
 #include <cstdint>
 
-// Keep indices stable in NVS and exported JSON. Dark surfaces and brighter
-// strokes have separate palettes to keep white labels legible.
+// Preserve the schema 16 prefix. Overrides are RGB888, independent of LCD depth.
 struct DisplayTheme {
     uint8_t preset = 0;
     uint8_t background = 0;
     uint8_t panel = 0;
     uint8_t border = 0;
     uint8_t accent = 1;
+    static constexpr uint32_t automatic = 0xffffffffU;
+    uint32_t rgb[4] = {automatic,automatic,automatic,automatic};
+    uint32_t color(unsigned i) const {
+        if(i>=4) return 0;
+        if(rgb[i]!=automatic) return rgb[i];
+        const unsigned indices[]={background,panel,border,accent};
+        return (i<2?surfaces:inks)[indices[i]];
+    }
     static constexpr unsigned custom = 4;
     static constexpr unsigned count = 8;
     static constexpr uint32_t surfaces[count] = {
@@ -27,6 +34,7 @@ struct DisplayTheme {
         }
     }
     bool valid() const {
+        for(auto c:rgb) if(c!=automatic && c>0xffffffU) return false;
         return preset<=custom && background<count && panel<count && border<count && accent<count;
     }
     void normalize() {

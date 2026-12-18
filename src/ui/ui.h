@@ -107,6 +107,16 @@ private:
     lv_obj_t* createSettingsPanel(const char* title);
     void createSettingsHome(lv_obj_t* panel);
     lv_obj_t* themeSelectors_[5]{};
+    struct ColorPicker {
+        lv_obj_t *root=nullptr, *plane=nullptr, *hue=nullptr, *swatch=nullptr, *hex=nullptr;
+        unsigned index=0, digits=0;
+        uint32_t rgb=0;
+        lv_color_hsv_t hsv{};
+    } picker_;
+    void openColorPicker(unsigned index);
+    void refreshColorPicker();
+    static void colorEvent(lv_event_t* event);
+    static void colorDraw(lv_event_t* event);
     lv_obj_t* themePreview_ = nullptr;
     lv_obj_t* themeTile_ = nullptr;
     lv_obj_t* themeLabel_ = nullptr;

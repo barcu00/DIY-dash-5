@@ -135,6 +135,8 @@ void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDo
     theme["panel"] = config.theme.panel;
     theme["border"] = config.theme.border;
     theme["accent"] = config.theme.accent;
+    auto rgb=theme["rgb"].to<JsonArray>();
+    for(unsigned i=0;i<4;i++) rgb.add(config.theme.color(i));
     document["schema"] = config.schema_version;
     document["source"] = config.data_source == DataSource::Can ? "can" : "demo";
     document["brightness"] = config.brightness_percent;
@@ -216,6 +218,15 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
             if (!theme[key].is<uint8_t>()) return fail(error, capacity, "Invalid theme");
         config.theme = {theme["preset"].as<uint8_t>(), theme["background"].as<uint8_t>(),
             theme["panel"].as<uint8_t>(), theme["border"].as<uint8_t>(), theme["accent"].as<uint8_t>()};
+        if (!theme["rgb"].isNull()) {
+            auto colors=theme["rgb"].as<JsonArrayConst>();
+            if(colors.size()!=4) return fail(error,capacity,"Expected four RGB values");
+            for(unsigned i=0;i<4;i++) {
+                if(!colors[i].is<uint32_t>() || colors[i].as<uint32_t>()>0xffffffU)
+                    return fail(error,capacity,"Invalid RGB value");
+                config.theme.rgb[i]=colors[i].as<uint32_t>();
+            }
+        }
         if (!config.theme.valid()) return fail(error, capacity, "Invalid theme color");
         config.theme.normalize();
     } else if (schema < 16) config.theme = {};

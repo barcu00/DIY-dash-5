@@ -129,7 +129,7 @@ struct CanBusSettings {
 };
 
 struct AppConfig {
-    static constexpr uint32_t kSchemaVersion = 16U;
+    static constexpr uint32_t kSchemaVersion = 17U;
     static constexpr std::size_t kDashTileCount = 14U;
     static constexpr std::size_t kTrackTileCount = 12U;
     static constexpr std::size_t kLayoutTileCapacity = 14U;

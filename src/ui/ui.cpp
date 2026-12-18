@@ -150,6 +150,7 @@ void Ui::applyLayout(Page page, const AppConfig& config) {
     }
 }
 void Ui::clearSettingsWidgets() {
+    picker_={};
     numeric_binding_count_=0;
     destroyLoggingPage();
     destroyCustomProfilePage();
@@ -306,12 +307,17 @@ void Ui::createSettingsHome(lv_obj_t* panel) {
 
 void Ui::refreshThemePreview() {
     const auto& t=settingsConfig().theme;
-    const unsigned selected[]={t.preset,t.background,t.panel,t.border,t.accent};
-    for(int i=0;i<5;i++) lv_dropdown_set_selected(themeSelectors_[i],selected[i]);
-    lv_obj_set_style_bg_color(themePreview_,lv_color_hex(DisplayTheme::surfaces[t.background]),0);
-    lv_obj_set_style_bg_color(themeTile_,lv_color_hex(DisplayTheme::surfaces[t.panel]),0);
-    lv_obj_set_style_border_color(themeTile_,lv_color_hex(DisplayTheme::inks[t.border]),0);
-    lv_obj_set_style_text_color(themeLabel_,lv_color_hex(DisplayTheme::inks[t.accent]),0);
+    lv_dropdown_set_selected(themeSelectors_[0],t.preset);
+    for(unsigned i=0;i<4;i++){
+        auto* button=themeSelectors_[i+1];
+        auto* caption=lv_obj_get_child(button,0);
+        lv_label_set_text_fmt(caption,"#%06X",unsigned(t.color(i)));
+        lv_obj_set_style_bg_color(lv_obj_get_child(button,1),lv_color_hex(t.color(i)),0);
+    }
+    lv_obj_set_style_bg_color(themePreview_,lv_color_hex(t.color(0)),0);
+    lv_obj_set_style_bg_color(themeTile_,lv_color_hex(t.color(1)),0);
+    lv_obj_set_style_border_color(themeTile_,lv_color_hex(t.color(2)),0);
+    lv_obj_set_style_text_color(themeLabel_,lv_color_hex(t.color(3)),0);
 }
 
 void Ui::themeEvent(lv_event_t* event) {
@@ -326,12 +332,6 @@ void Ui::themeEvent(lv_event_t* event) {
         unsigned index=lv_dropdown_get_selected(target);
         if(index==DisplayTheme::custom) t.preset=index;
         else t=DisplayTheme::make(index);
-    } else {
-        t.preset=DisplayTheme::custom;
-        t.background=lv_dropdown_get_selected(ui->themeSelectors_[1]);
-        t.panel=lv_dropdown_get_selected(ui->themeSelectors_[2]);
-        t.border=lv_dropdown_get_selected(ui->themeSelectors_[3]);
-        t.accent=lv_dropdown_get_selected(ui->themeSelectors_[4]);
     }
     if(ui->stageSettings(*candidate,false)) ui->refreshThemePreview();
 }
@@ -368,13 +368,26 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
         const int x=i==0?12:(i%2?12:230);
         const int y=i==0?66:(i<3?146:226);
         makeLabel(panel,labels[i],x,y,&lv_font_montserrat_12,UiTheme::muted());
+        if(i){
+            auto* b=themeSelectors_[i]=makeSettingsCard(panel,"",x,y+18,206,46,colorEvent,
+                reinterpret_cast<void*>(intptr_t(i)));
+            lv_obj_set_style_pad_all(b,0,0);
+            auto* chip=lv_obj_create(b);
+            lv_obj_set_size(chip,32,28);
+            lv_obj_align(chip,LV_ALIGN_LEFT_MID,10,0);
+            lv_obj_set_style_radius(chip,5,0);
+            lv_obj_set_style_border_width(chip,1,0);
+            lv_obj_clear_flag(chip,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+            makeLabel(b,">",178,13,&lv_font_montserrat_16,UiTheme::accent());
+            continue;
+        }
         auto* d=themeSelectors_[i]=lv_dropdown_create(panel);
         lv_obj_set_pos(d,x,y+18);
         lv_obj_set_size(d,206,46);
         EditorWidgets::darkDropdown(d);
         lv_dropdown_clear_options(d);
-        for(unsigned j=0;j<(i==0?5U:DisplayTheme::count);j++)
-            lv_dropdown_add_option(d,i==0?DisplayTheme::names[j]:i<3?DisplayTheme::dark[j]:DisplayTheme::bright[j],LV_DROPDOWN_POS_LAST);
+        for(unsigned j=0;j<5;j++)
+            lv_dropdown_add_option(d,DisplayTheme::names[j],LV_DROPDOWN_POS_LAST);
         lv_obj_add_event_cb(d,themeEvent,LV_EVENT_VALUE_CHANGED,nullptr);
     }
     makeSettingsCard(panel,"RESET COLORS",230,84,206,46,themeEvent,nullptr);

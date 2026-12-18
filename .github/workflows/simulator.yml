@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           sha=$(git rev-parse --short HEAD)
           out=$(mktemp -d)
-          cp simulator/index.html settings.png theme.png logging.png "$out/"
+          cp simulator/index.html settings.png theme.png logging.png palette.png custom.png "$out/"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3 4 5; do

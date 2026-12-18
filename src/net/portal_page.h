@@ -297,19 +297,41 @@ function tileEditor(t,slot){const p=K.parameters[t.p]||{};const box=el('section'
 // ---------- Display ----------
 function themeSettings(v){
  const t=C.theme,keys=['background','panel','border','accent'];
- const palette=(i,key)=>'#'+K.palette[t[key]][i<2?1:3].toString(16).padStart(6,'0');
+ const hex=n=>'#'+n.toString(16).padStart(6,'0').toUpperCase();
+ const palette=(i,key)=>K.palette[t[key]][i<2?1:3];
+ if(!t.rgb)t.rgb=keys.map((key,i)=>palette(i,key));
  function preset(){
-  if(t.preset!==4)keys.forEach((key,i)=>t[key]=K.themes[t.preset][i+1]);
-  render()
+  if(t.preset!==4){
+   keys.forEach((key,i)=>t[key]=K.themes[t.preset][i+1]);
+   t.rgb=keys.map((key,i)=>palette(i,key))
+  }
+  changed();render()
  }
- const sample=el('div',{style:'padding:20px;text-align:center;border-radius:12px;background:'+palette(0,keys[0])},
-  el('div',{style:'padding:12px;border-radius:8px;font-size:26px;background:'+palette(1,keys[1])+';border:2px solid '+palette(2,keys[2])},'OIL TEMP   108 °C'),
-  el('b',{style:'display:block;margin-top:12px;color:'+palette(3,keys[3])},'DASH'));
+ const choice=sel(t,'preset',K.themes.map((p,i)=>[i,p[0]]),preset);
+ const tile=el('div',{style:'padding:12px;border-radius:8px;font-size:26px;border:2px solid'},'OIL TEMP   108 °C');
+ const accent=el('b',{style:'display:block;margin-top:12px'},'DASH');
+ const sample=el('div',{style:'padding:20px;text-align:center;border-radius:12px'},tile,accent);
+ function preview(){
+  sample.style.background=hex(t.rgb[0]);tile.style.background=hex(t.rgb[1]);
+  tile.style.borderColor=hex(t.rgb[2]);accent.style.color=hex(t.rgb[3])
+ }
+ function editor(key,i){
+  const name=['Background','Tile fill','Border','Accent'][i];
+  const picker=el('input',{type:'color',value:hex(t.rgb[i]),style:'width:60px;height:44px;padding:3px','aria-label':name});
+  const code=el('input',{type:'text',value:hex(t.rgb[i]),maxLength:7,style:'width:108px;font-family:monospace','aria-label':name+' HEX'});
+  function update(value){
+   t.preset=4;choice.value='4';t.rgb[i]=parseInt(value.replace('#',''),16);
+   preview();changed()
+  }
+  picker.oninput=()=>{update(picker.value);code.value=hex(t.rgb[i])};
+  code.oninput=()=>{if(/^#?[0-9a-f]{6}$/i.test(code.value)){update(code.value);picker.value=hex(t.rgb[i])}};
+  code.onblur=()=>code.value=hex(t.rgb[i]);
+  return el('div',{},name,el('div',{className:'row'},picker,code))
+ }
+ preview();
  v.append(el('section',{},el('h2',{},'Display & theme'),
-  el('div',{className:'row'},field('Preset',sel(t,'preset',K.themes.map((p,i)=>[i,p[0]]),preset)),
-  ...keys.map((key,i)=>field(['Background','Tile fill','Border','Accent'][i],
-   sel(t,key,K.palette.map((p,j)=>[j,p[i<2?0:2]]),()=>{t.preset=4;render()}))),
-  el('button',{on:['click',()=>{t.preset=0;preset();changed()}]},'Reset colors')),sample))
+  el('div',{className:'row'},field('Preset',choice),el('button',{on:['click',()=>{t.preset=0;preset()}]},'Reset colors')),
+  el('div',{className:'row'},...keys.map(editor)),el('p',{className:'muted'},'Select a swatch or enter a six-digit HEX color.'),sample))
 }
 function viewDisplay(v){const s=C.shift;
  themeSettings(v);

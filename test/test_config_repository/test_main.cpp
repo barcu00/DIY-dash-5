@@ -1144,6 +1144,24 @@ void test_schema_v12_migration_keeps_settings_and_turns_can_ack_off() {
                             static_cast<uint8_t>(repository.load(reloaded)));
 }
 
+void test_schema16_palette_and_custom_rgb_roundtrip() {
+    static AppConfig old,loaded;
+    AppConfig::setDefaults(old);
+    old.schema_version=16;
+    old.theme={4,3,4,5,7};
+    old.dash_tiles[0].can_source=1;
+    static MemoryBackend backend;
+    TEST_ASSERT_TRUE(backend.write(&old,offsetof(AppConfig,theme)+8));
+    ConfigRepository repo(backend);
+    TEST_ASSERT_TRUE(repo.load(loaded)==LoadResult::Migrated);
+    TEST_ASSERT_EQUAL_UINT8(1,loaded.dash_tiles[0].can_source);
+    TEST_ASSERT_EQUAL_HEX32(0x55E3A0,loaded.theme.color(2));
+    loaded.theme.rgb[2]=0x1234AB;
+    TEST_ASSERT_TRUE(repo.saveCandidate(loaded,old));
+    TEST_ASSERT_TRUE(repo.load(loaded)==LoadResult::Loaded);
+    TEST_ASSERT_EQUAL_HEX32(0x1234AB,loaded.theme.color(2));
+}
+
 void test_schema15_keeps_sources_and_defaults_theme() {
     static AppConfig old;
     AppConfig::setDefaults(old);
@@ -1210,6 +1228,7 @@ void test_can_ack_round_trips_in_schema_13() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_schema16_palette_and_custom_rgb_roundtrip);
     RUN_TEST(test_schema15_keeps_sources_and_defaults_theme);
     RUN_TEST(test_schema14_preserves_mapping_and_clears_tile_padding);
     RUN_TEST(test_schema13_migration_preserves_ack);
