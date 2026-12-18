@@ -202,8 +202,9 @@ void Ui::refreshLoggingSettings() {
     char text[128];
 
     if (status.card) {
-        std::snprintf(text, sizeof(text), "READY  %.1f GB free",
-                      static_cast<double>(status.free_bytes) / 1e9);
+        if(status.free_bytes<100000000ULL)
+            std::snprintf(text,sizeof text,"READY  %.1f MB free",double(status.free_bytes)/1e6);
+        else std::snprintf(text,sizeof text,"READY  %.1f GB free",double(status.free_bytes)/1e9);
         setText(page.card_state, text);
         lv_obj_set_style_text_color(page.card_state, UiTheme::text(), 0);
     } else {
@@ -223,7 +224,7 @@ void Ui::refreshLoggingSettings() {
 
     setText(page.record_label, status.recording ? "STOP LOG" : "START LOG");
     lv_obj_set_style_bg_color(page.record_button,
-                              status.recording ? UiTheme::red() : UiTheme::blue(), 0);
+                              status.recording ? UiTheme::red() : UiTheme::accent(), 0);
     if (status.recording) {
         const uint32_t seconds = status.elapsed_ms / 1000U;
         std::snprintf(text, sizeof(text), "REC %s  %u:%02u  %u rows",

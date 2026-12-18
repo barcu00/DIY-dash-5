@@ -46,7 +46,7 @@ void Ui::showConfigScreen(const char* ssid, const char* password, const char* ad
     if (config_screen_) return;
     config_screen_ = lv_obj_create(nullptr);
     styleScreen(config_screen_);
-    lv_obj_t* title = label(config_screen_, "CONFIG", 0, 28, &lv_font_montserrat_48, UiTheme::blue());
+    lv_obj_t* title = label(config_screen_, "CONFIG", 0, 28, &lv_font_montserrat_48, UiTheme::accent());
     lv_obj_set_width(title, 800);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
     char text[64];

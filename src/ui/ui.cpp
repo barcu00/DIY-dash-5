@@ -9,6 +9,7 @@
 #include "ui/tile_engine.h"
 #include "ui/parameter_options.h"
 #include "ui/ui_theme.h"
+#include "ui/editor_widgets.h"
 #include "telemetry/parameter_registry.h"
 #include "ui/unit_presenter.h"
 #include "ui/dashboard_layout.h"
@@ -342,11 +343,13 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
     brightness_slider_ = lv_slider_create(panel);
     lv_obj_set_pos(brightness_slider_, 164, 21);
     lv_obj_set_size(brightness_slider_, 480, 20);
+    lv_obj_set_style_bg_color(brightness_slider_,UiTheme::accent(),LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(brightness_slider_,UiTheme::accent(),LV_PART_KNOB);
     lv_slider_set_range(brightness_slider_, 20, 100);
     lv_slider_set_value(brightness_slider_, settings.brightness_percent,
                         LV_ANIM_OFF);
     brightness_value_ = makeLabel(panel, "", 685, 21,
-                                  &lv_font_montserrat_14, UiTheme::blue());
+                                  &lv_font_montserrat_14, UiTheme::accent());
     char value[12];
     std::snprintf(value, sizeof(value), "%u%%",
                   static_cast<unsigned>(settings.brightness_percent));
@@ -368,6 +371,7 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
         auto* d=themeSelectors_[i]=lv_dropdown_create(panel);
         lv_obj_set_pos(d,x,y+18);
         lv_obj_set_size(d,206,46);
+        EditorWidgets::darkDropdown(d);
         lv_dropdown_clear_options(d);
         for(unsigned j=0;j<(i==0?5U:DisplayTheme::count);j++)
             lv_dropdown_add_option(d,i==0?DisplayTheme::names[j]:i<3?DisplayTheme::dark[j]:DisplayTheme::bright[j],LV_DROPDOWN_POS_LAST);
@@ -394,6 +398,7 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
     refreshThemePreview();
     makeLabel(panel,"ENDURANCE TREND",12,316,&lv_font_montserrat_12,UiTheme::muted());
     trend_window_dropdown_ = lv_dropdown_create(panel);
+    EditorWidgets::darkDropdown(trend_window_dropdown_);
     lv_obj_set_pos(trend_window_dropdown_,230,302);
     lv_obj_set_size(trend_window_dropdown_, 160, 44);
     lv_dropdown_set_options(trend_window_dropdown_, "5 s\n10 s\n15 s\n20 s");

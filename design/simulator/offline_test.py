@@ -101,6 +101,15 @@ with sync_playwright() as pw:
     tap(170,278)
     snap('logging')
     tap(130,453)
+    page.evaluate("""()=>{const c=data();c.theme={preset:4,background:3,panel:4,border:5,accent:7};apply(c)}""")
+    page.reload()
+    wait('window.dashReady && data().theme.preset===4 && data().theme.accent===7')
+    tap(680,453)
+    tap(170,104)
+    tap(340,174)
+    tap(72,35)
+    wait('data().theme.preset===0 && data().theme.accent===1')
+    tap(130,453)
     assert page.evaluate('data(1).layouts.length') == 10
     for i in range(10):
         page.evaluate("""async i=>{

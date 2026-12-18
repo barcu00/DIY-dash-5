@@ -157,7 +157,7 @@ The real layout captures and earlier geometry previews are available in
 
 The development firmware advertises as **`DIY DASH RC`** and implements the
 RaceChrono DIY Monitor service `0x1FF8`. Enable it under
-`SETTINGS > DATA & CAN > RACECHRONO`; the full-screen `CONNECTION` and
+`SETTINGS > RACECHRONO`; the full-screen `CONNECTION` and
 `CHANNELS` pages show live BLE/GPS state and all 33 supplemental channels.
 **CAN / DEMO remains active** while RaceChrono adds lap time, live delta,
 comparison/reference time, sector, GPS, satellite, accuracy, position, and

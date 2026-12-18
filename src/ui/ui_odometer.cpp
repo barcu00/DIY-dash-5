@@ -46,7 +46,7 @@ void setText(lv_obj_t* object, const char* text) {
 
 void markSelected(lv_obj_t* button, bool selected) {
     if (!button) return;
-    lv_obj_set_style_border_color(button, selected ? UiTheme::blue() : UiTheme::border(), 0);
+    lv_obj_set_style_border_color(button, selected ? UiTheme::accent() : UiTheme::border(), 0);
     lv_obj_set_style_border_width(button, selected ? 2 : 1, 0);
 }
 }  // namespace

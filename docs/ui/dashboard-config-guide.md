@@ -99,10 +99,19 @@ does not raise a warning.
 
 ## Settings categories
 
-SETTINGS opens a fixed six-button home screen. DISPLAY, DATA & CAN, RPM & SHIFT
-LIGHT, UNITS, LAYOUTS, and SYSTEM each open as a separate 800x480 screen. The
-firmware creates only the active settings screen, so there is no long scrolling
-list to lay out or redraw.
+SETTINGS uses two columns of four cards. DISPLAY & THEME, LAYOUTS & TILES,
+DATA & CAN, RPM & SHIFT LIGHT, LOGGING, RACECHRONO, UNITS & TRIP and SYSTEM
+each open a separate screen. Open UNITS & TRIP for the odometer.
+
+Choose Classic, Motorsport, OEM or Stealth under DISPLAY & THEME. Changing
+the background, tile fill, border or accent selects Custom. The sample tile
+previews the result. RESET COLORS restores Classic. Alarm colors stay fixed.
+Web Config offers the same palette under Display.
+
+In LOGGING, enable AUTO START and select A only, A AND B or A OR B.
+Use EDIT A and EDIT B to select each signal, comparison and threshold.
+Missing signals count as false. STOP AFTER applies to the combined result.
+Manual recording continues until STOP.
 
 Controls change the working configuration in RAM without writing flash. A dirty
 category queues one complete configuration snapshot when the user presses BACK,
@@ -129,7 +138,7 @@ replaces the partition table and clears existing settings. Flashing only
 - Source is explicitly CAN or DEMO. CAN never automatically falls back to DEMO.
 - CAN is receive-only. Available bitrates are 125, 250, 500, and 1000 kbit/s;
   timeout is adjustable from 100 to 5000 ms.
-- DATA & CAN includes a full-width RACECHRONO entry. Its non-scrolling
+- SETTINGS includes a RACECHRONO entry. Its non-scrolling
   CONNECTION page controls the `DIY DASH RC` BLE Monitor device; CHANNELS shows
   six of 33 channels per page with ALL / ACTIVE / NO DATA / ERROR filters.
   The large switch and its ENABLED row share one toggle action. Separate lines

@@ -81,9 +81,9 @@ void Ui::createRaceChronoSettings(lv_obj_t* root) {
         root, "CHANNELS", 390, 0, 370, 40, raceChronoEvent,
         ShowChannels, racechrono_channels_tab_);
     lv_obj_set_style_border_color(connection_tab,
-        racechrono_channels_tab_ ? UiTheme::border() : UiTheme::blue(), 0);
+        racechrono_channels_tab_ ? UiTheme::border() : UiTheme::accent(), 0);
     lv_obj_set_style_border_color(channels_tab,
-        racechrono_channels_tab_ ? UiTheme::blue() : UiTheme::border(), 0);
+        racechrono_channels_tab_ ? UiTheme::accent() : UiTheme::border(), 0);
 
     lv_obj_t* content = framedPanel(root, 8, 50, 752, 286);
     if (!racechrono_channels_tab_) {
@@ -114,7 +114,7 @@ void Ui::createRaceChronoSettings(lv_obj_t* root) {
         lv_obj_set_size(racechrono_enabled_, 64, 32);
         lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::border(),
                                   LV_PART_MAIN);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::blue(),
+        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::accent(),
                                   LV_PART_INDICATOR | LV_STATE_CHECKED);
         lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::text(),
                                   LV_PART_KNOB);

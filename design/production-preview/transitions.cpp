@@ -220,7 +220,11 @@ int main(int argc,char** argv) {
     } else if(save_exits) {
         auto stageBrightness=[](Ui& active_ui,AppConfig& active_config,
                                 BoardDisplay& active_board) {
-            click("SETTINGS");click("DISPLAY");
+            click("SETTINGS");click("DISPLAY & THEME");
+            auto* preset=find(lv_scr_act(),&lv_dropdown_class);assert(preset);
+            lv_dropdown_set_selected(preset,1);
+            lv_event_send(preset,LV_EVENT_VALUE_CHANGED,nullptr);
+            assert(active_config.theme.preset==0);
             auto* slider=find(lv_scr_act(),&lv_slider_class);assert(slider);
             lv_slider_set_value(slider,35,LV_ANIM_OFF);
             lv_event_send(slider,LV_EVENT_VALUE_CHANGED,nullptr);
@@ -233,6 +237,7 @@ int main(int argc,char** argv) {
         stageBrightness(ui,config,board);
         auto* settings_page=lv_scr_act();click("< BACK");
         assert(takeCommit(ui,request));
+        assert(request.candidate.theme.preset==1 && request.candidate.theme.border==6);
         ui.completeConfigCommit(request.revision,false);
         assert(lv_scr_act()==settings_page);
         assert(board.brightness_percent==100U);
@@ -288,8 +293,8 @@ int main(int argc,char** argv) {
         assert(config.rpm_scale_max==9000);
         std::puts("Settings BACK waits for persistence and retries safely");
     } else if(racechrono_mode) {
-        click("SETTINGS");click("DATA & CAN");
-        assert(button(lv_scr_act(),"RACECHRONO") && "DATA & CAN entry is missing");
+        click("SETTINGS");
+        assert(button(lv_scr_act(),"RACECHRONO") && "SETTINGS entry is missing");
         click("RACECHRONO");
         assert(find(lv_scr_act(),&lv_label_class,"RACECHRONO"));
         assert(button(lv_scr_act(),"CONNECTION"));
@@ -372,7 +377,7 @@ int main(int argc,char** argv) {
         ConfigCommitRequest request;assert(takeCommit(ui,request));
         assert(request.candidate.racechrono.enabled);
         config=request.candidate;ui.completeConfigCommit(request.revision,true);
-        assert(find(lv_scr_act(),&lv_label_class,"DATA & CAN"));
+        assert(button(lv_scr_act(),"DATA & CAN") && button(lv_scr_act(),"DISPLAY & THEME"));
 
         click("DASH");dash=lv_scr_act();
         auto* tile=tileObject(dash,0);
@@ -479,7 +484,7 @@ int main(int argc,char** argv) {
         std::puts("Tabbed editor cancel and unified RPM navigation passed");
     } else if(argc==1 || track) {
         if(track) { click("TRACK");dash=lv_scr_act(); }
-        click("SETTINGS");click("LAYOUTS");
+        click("SETTINGS");click("LAYOUTS & TILES");
         auto* dropdown=find(lv_scr_act(),&lv_dropdown_class);assert(dropdown);
         if(track) {
             auto* parent=lv_obj_get_parent(dropdown);

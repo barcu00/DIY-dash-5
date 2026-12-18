@@ -120,10 +120,10 @@ void Ui::showEditorTab(uint8_t tab) {
         lv_obj_set_style_bg_color(editor_tabs_[i],UiTheme::background(),0);
         lv_obj_set_style_border_side(editor_tabs_[i],LV_BORDER_SIDE_BOTTOM,0);
         lv_obj_set_style_border_width(editor_tabs_[i],i==tab ? 3:1,0);
-        lv_obj_set_style_border_color(editor_tabs_[i],i==tab ? UiTheme::blue():UiTheme::border(),0);
+        lv_obj_set_style_border_color(editor_tabs_[i],i==tab ? UiTheme::accent():UiTheme::border(),0);
         auto* caption=lv_obj_get_child(editor_tabs_[i],0);
         if(i==1)lv_label_set_text(caption,flag ? "ACTIVE COLOR":"WARNING");
-        lv_obj_set_style_text_color(caption,i==tab ? UiTheme::blue():UiTheme::text(),0);
+        lv_obj_set_style_text_color(caption,i==tab ? UiTheme::accent():UiTheme::text(),0);
     }
     if(temperature)lv_obj_clear_flag(editor_tabs_[2],LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(editor_tabs_[2],LV_OBJ_FLAG_HIDDEN);
     if(flag) {lv_obj_add_flag(editor_decimals_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(editor_decimals_label_,LV_OBJ_FLAG_HIDDEN);}
@@ -241,7 +241,7 @@ void Ui::refreshEditorPreview() {
     char context[100];std::snprintf(context,sizeof(context),"%s / %s",editor_.draft().address.page==PageId::Dash ? "DASH":"TRACK",d.name);
     lv_label_set_text(editor_context_,context);
     for(int i=0;i<6;i++) {
-        lv_obj_set_style_bg_color(editor_decimal_buttons_[i],i==t.decimals ? UiTheme::blue():UiTheme::background(),0);
+        lv_obj_set_style_bg_color(editor_decimal_buttons_[i],i==t.decimals ? UiTheme::accent():UiTheme::background(),0);
         lv_obj_set_style_text_color(lv_obj_get_child(editor_decimal_buttons_[i],0),i==t.decimals ? UiTheme::background():UiTheme::text(),0);
     }
     const CompositeTelemetryView state(latest_state_,latest_racechrono_,odometer_,latest_chassis_,latest_ecu_);

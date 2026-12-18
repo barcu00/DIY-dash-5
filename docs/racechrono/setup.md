@@ -8,7 +8,7 @@ additional channels.
 
 ## Enable the dashboard
 
-1. Open `SETTINGS > DATA & CAN > RACECHRONO`.
+1. Open `SETTINGS > RACECHRONO`.
 2. On the `CONNECTION` page, enable the large switch or tap the ENABLED row.
 3. Leave the screen with `< BACK`, `DASH`, or `TRACK` to save the setting.
 4. `BLE: WAITING FOR APP` is normal before RaceChrono starts a session and
