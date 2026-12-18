@@ -106,6 +106,12 @@ private:
     void showSettings(SettingsCategory category);
     lv_obj_t* createSettingsPanel(const char* title);
     void createSettingsHome(lv_obj_t* panel);
+    lv_obj_t* themeSelectors_[5]{};
+    lv_obj_t* themePreview_ = nullptr;
+    lv_obj_t* themeTile_ = nullptr;
+    lv_obj_t* themeLabel_ = nullptr;
+    void refreshThemePreview();
+    static void themeEvent(lv_event_t* event);
     void createDisplaySettings(lv_obj_t* panel);
     void createDataCanSettings(lv_obj_t* panel);
     void createRaceChronoSettings(lv_obj_t* panel);

@@ -9,6 +9,8 @@ bool LogSettings::normalize() {
     if (comparator != LogComparator::Above && comparator != LogComparator::Below)
         comparator = LogComparator::Above;
     if (static_cast<std::size_t>(trigger) >= parameterCount()) trigger = ParameterId::Rpm;
+    if (combine > Combine::Any || static_cast<std::size_t>(second_trigger) >= parameterCount()
+        || second_comparator > LogComparator::Below || !std::isfinite(second_threshold)) return false;
     bool known_delay = false;
     for (const uint16_t delay : kStopDelays) known_delay = known_delay || delay == stop_delay_s;
     if (!known_delay) stop_delay_s = 30U;

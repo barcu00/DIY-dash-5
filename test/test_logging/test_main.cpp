@@ -228,8 +228,25 @@ void test_manual_selection_logs_unavailable_parameters_as_empty_columns() {
     TEST_ASSERT_NOT_NULL(std::strstr(sink.data.c_str(), "\n0.000,3000,\n"));
 }
 
+void test_combined_conditions() {
+    LogTrigger trigger;
+    LogSettings s;
+    s.auto_start=true;
+    s.combine=LogSettings::Combine::All;
+    const SignalValue high{2000.0f,0,true}, hot{90.0f,0,true};
+    TEST_ASSERT_TRUE(trigger.update(s,high,false,0,{}) == LogCommand::None);
+    TEST_ASSERT_TRUE(trigger.update(s,high,false,1,hot) == LogCommand::Start);
+    TEST_ASSERT_TRUE(trigger.update(s,high,true,2,{}) == LogCommand::None);
+    TEST_ASSERT_TRUE(trigger.update(s,high,true,30002,{}) == LogCommand::Stop);
+    s.combine=LogSettings::Combine::Any;
+    TEST_ASSERT_TRUE(trigger.update(s,{},false,30003,hot) == LogCommand::Start);
+    TEST_ASSERT_TRUE(trigger.update(s,high,false,30004,{}) == LogCommand::Start);
+    TEST_ASSERT_TRUE(trigger.update(s,{},false,30005,{}) == LogCommand::None);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_combined_conditions);
     RUN_TEST(test_available_list_orders_engine_racechrono_and_odometer);
     RUN_TEST(test_manual_selection_logs_unavailable_parameters_as_empty_columns);
     RUN_TEST(test_auto_start_needs_a_valid_value_above_the_threshold);

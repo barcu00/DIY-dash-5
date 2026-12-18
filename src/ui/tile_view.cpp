@@ -122,6 +122,7 @@ void TileView::apply(const TileConfig& config, const TileGeometry& geometry) {
     lv_obj_clear_flag(root_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_pos(root_, geometry.x, geometry.y);
     lv_obj_set_size(root_, geometry.width, geometry.height);
+    lv_obj_set_style_border_color(root_, UiTheme::border(), 0);
     lv_obj_set_style_bg_opa(root_, base_border_ ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(root_, base_border_ ? 1 : 0, 0);
     lv_obj_set_style_radius(root_, 6, 0);
@@ -913,15 +914,15 @@ void TileView::drawChamfer(lv_event_t* event) {
     lv_draw_rect_dsc_t edge;
     lv_draw_rect_dsc_init(&edge);
     edge.bg_color = self->styled_data_lost_ ? UiTheme::orange()
-                  : self->styled_warning_ ? UiTheme::red() : lv_color_hex(0x3A4048);
+                  : self->styled_warning_ ? UiTheme::red() : UiTheme::border();
     lv_draw_polygon(ctx, &edge, outer, 6);
     lv_draw_rect_dsc_t fill;
     lv_draw_rect_dsc_init(&fill);
     fill.bg_grad.dir = LV_GRAD_DIR_VER;
     fill.bg_grad.stops_count = 2;
-    fill.bg_grad.stops[0].color = lv_color_hex(0x0B1015);
+    fill.bg_grad.stops[0].color = lv_color_mix(UiTheme::text(),UiTheme::panel(),10);
     fill.bg_grad.stops[0].frac = 0;
-    fill.bg_grad.stops[1].color = lv_color_hex(0x030507);
+    fill.bg_grad.stops[1].color = UiTheme::panel();
     fill.bg_grad.stops[1].frac = 255;
     lv_draw_polygon(ctx, &fill, inner, 6);
 }

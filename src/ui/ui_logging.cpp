@@ -16,6 +16,9 @@ namespace {
 enum LoggingAction : intptr_t {
     kLogRecord = 1,
     kLogAuto,
+    kLogCombine,
+    kLogFirst,
+    kLogSecond,
     kLogTrigger,
     kLogComparator,
     kLogStopDelay,
@@ -107,6 +110,10 @@ void Ui::renderLoggingMain() {
     page.list_boxes.fill(nullptr);
     page.list_page_label = nullptr;
     const LogSettings& settings = logger_->settings();
+    if(settings.combine==LogSettings::Combine::Single) page.edit_second=false;
+    const auto trigger=page.edit_second?settings.second_trigger:settings.trigger;
+    const auto comparator=page.edit_second?settings.second_comparator:settings.comparator;
+    const auto thresholdValue=page.edit_second?settings.second_threshold:settings.threshold_native;
     const UnitSettings& units = settingsConfig().units;
 
     lv_obj_t* sd = card(page.panel, 0, 0, 468, 120, "TF CARD");
@@ -128,44 +135,56 @@ void Ui::renderLoggingMain() {
     if (settings.auto_start) lv_obj_add_state(page.auto_switch, LV_STATE_CHECKED);
     lv_obj_add_event_cb(page.auto_switch, loggingEvent, LV_EVENT_VALUE_CHANGED,
                         reinterpret_cast<void*>(kLogAuto));
-    label(automatic, "START WHEN", 100, 26, &lv_font_montserrat_12, UiTheme::muted());
+    label(automatic,page.edit_second?"CONDITION B":"CONDITION A",100,18,&lv_font_montserrat_12,UiTheme::muted());
 
     // Trigger parameter: the parameters of the current source.
     const ParameterOptionList options =
-        ParameterOptions::build(settingsConfig().data_source, active_profile_, settings.trigger);
+        ParameterOptions::build(settingsConfig().data_source, active_profile_, trigger);
     page.trigger_count = 0U;
     uint16_t selected = 0U;
     for (std::size_t i = 0U; i < options.count() && page.trigger_count < page.trigger_options.size(); ++i) {
-        if (options.parameterAt(i) == settings.trigger) selected = static_cast<uint16_t>(page.trigger_count);
+        if (options.parameterAt(i) == trigger) selected = static_cast<uint16_t>(page.trigger_count);
         page.trigger_options[page.trigger_count++] = options.parameterAt(i);
     }
     char* text = static_cast<char*>(allocateLarge(4096U));
     if (text != nullptr && options.write(text, 4096U)) {
-        page.trigger_dropdown = dropdown(automatic, 100, 46, 250, text, loggingEvent, kLogTrigger);
+        page.trigger_dropdown = dropdown(automatic, 100, 36, 250, text, loggingEvent, kLogTrigger);
         lv_dropdown_set_selected(page.trigger_dropdown, selected);
     }
     releaseLarge(text);
-    page.comparator_dropdown = dropdown(automatic, 360, 46, 76, ">\n<", loggingEvent, kLogComparator);
+    page.comparator_dropdown = dropdown(automatic, 360, 36, 76, ">\n<", loggingEvent, kLogComparator);
     lv_dropdown_set_selected(page.comparator_dropdown,
-                             settings.comparator == LogComparator::Below ? 1U : 0U);
+                             comparator == LogComparator::Below ? 1U : 0U);
 
     const PresentedValue threshold =
-        UnitPresenter::present(settings.trigger, settings.threshold_native, units);
-    const uint8_t decimals = thresholdDecimals(settings.trigger);
-    page.threshold_field = field(automatic, 446, 42, 170, -99999, 999999,
+        UnitPresenter::present(trigger, thresholdValue, units);
+    const uint8_t decimals = thresholdDecimals(trigger);
+    page.threshold_field = field(automatic, 446, 32, 170, -99999, 999999,
                                  static_cast<int32_t>(std::lround(threshold.value * (decimals ? 10.0f : 1.0f))));
     bindNumeric(page.threshold_field, "TRIGGER THRESHOLD", -9999.0f, 99999.0f, decimals,
                 threshold.unit);
 
-    label(automatic, "STOP AFTER", 630, 26, &lv_font_montserrat_12, UiTheme::muted());
-    page.stop_dropdown = dropdown(automatic, 630, 46, 122, "5 s\n10 s\n30 s\n60 s\n120 s",
+    label(automatic, "STOP AFTER", 630, 18, &lv_font_montserrat_12, UiTheme::muted());
+    page.stop_dropdown = dropdown(automatic, 630, 36, 122, "5 s\n10 s\n30 s\n60 s\n120 s",
                                   loggingEvent, kLogStopDelay);
     for (std::size_t i = 0U; i < LogSettings::kStopDelays.size(); ++i)
         if (LogSettings::kStopDelays[i] == settings.stop_delay_s)
             lv_dropdown_set_selected(page.stop_dropdown, static_cast<uint16_t>(i));
-    label(automatic, "Logs stop when the condition stays false for STOP AFTER. "
-                     "Manual START records until STOP.",
-          100, 104, &lv_font_montserrat_12, UiTheme::muted());
+    auto* mode=dropdown(automatic,100,88,164,"A only\nA AND B\nA OR B",loggingEvent,kLogCombine);
+    lv_dropdown_set_selected(mode,unsigned(settings.combine));
+    if(settings.combine!=LogSettings::Combine::Single) {
+        button(automatic,"EDIT A",276,88,110,44,loggingEvent,kLogFirst,!page.edit_second);
+        button(automatic,"EDIT B",394,88,110,44,loggingEvent,kLogSecond,page.edit_second);
+        const auto other=page.edit_second?settings.trigger:settings.second_trigger;
+        const auto op=page.edit_second?settings.comparator:settings.second_comparator;
+        const auto v=UnitPresenter::present(other,page.edit_second?settings.threshold_native:settings.second_threshold,units);
+        char hint[80];
+        std::snprintf(hint,sizeof hint,"%s: %s %s %.1f %s",page.edit_second?"A":"B",
+            parameterDescriptor(other).short_name,op==LogComparator::Above?">":"<",double(v.value),v.unit);
+        auto* summary=label(automatic,hint,516,102,&lv_font_montserrat_12,UiTheme::muted());
+        lv_obj_set_width(summary,236);
+        lv_label_set_long_mode(summary,LV_LABEL_LONG_DOT);
+    } else label(automatic,"Select AND or OR to add a second condition.",280,102,&lv_font_montserrat_12,UiTheme::muted());
 
     lv_obj_t* parameters = card(page.panel, 0, 284, 768, 64, "");
     label(parameters, "PARAMETERS", 16, 25, &lv_font_montserrat_12, UiTheme::muted());
@@ -235,11 +254,12 @@ void Ui::refreshLoggingSettings() {
 void Ui::applyLoggingThreshold() {
     if (!logger_ || !logging_page_ || !logging_page_->threshold_field) return;
     LogSettings settings = logger_->settings();
-    const uint8_t decimals = thresholdDecimals(settings.trigger);
+    const auto trigger=logging_page_->edit_second?settings.second_trigger:settings.trigger;
+    const uint8_t decimals = thresholdDecimals(trigger);
     const float presented = lv_spinbox_get_value(logging_page_->threshold_field) /
                             (decimals ? 10.0f : 1.0f);
-    settings.threshold_native =
-        UnitPresenter::toNative(settings.trigger, presented, settingsConfig().units);
+    (logging_page_->edit_second?settings.second_threshold:settings.threshold_native) =
+        UnitPresenter::toNative(trigger, presented, settingsConfig().units);
     logger_->setSettings(settings);
     refreshNumericFields();
 }
@@ -324,19 +344,30 @@ void Ui::loggingEvent(lv_event_t* event) {
             if (logger.status().recording) logger.requestStop();
             else logger.requestStart();
             return;
+        case kLogCombine:
+            settings.combine=LogSettings::Combine(lv_dropdown_get_selected(lv_event_get_target(event)));
+            logger.setSettings(settings);
+            page.edit_second=settings.combine!=LogSettings::Combine::Single;
+            self->scheduleLoggingRender(1U);
+            return;
+        case kLogFirst:
+        case kLogSecond:
+            page.edit_second=action==kLogSecond;
+            self->scheduleLoggingRender(1U);
+            return;
         case kLogAuto:
             settings.auto_start = lv_obj_has_state(page.auto_switch, LV_STATE_CHECKED);
             break;
         case kLogTrigger: {
             const uint16_t index = lv_dropdown_get_selected(page.trigger_dropdown);
             if (index >= page.trigger_count) return;
-            settings.trigger = page.trigger_options[index];
+            (page.edit_second?settings.second_trigger:settings.trigger) = page.trigger_options[index];
             logger.setSettings(settings);
             self->scheduleLoggingRender(1U);  // unit and decimals of the threshold change
             return;
         }
         case kLogComparator:
-            settings.comparator = lv_dropdown_get_selected(page.comparator_dropdown) == 1U
+            (page.edit_second?settings.second_comparator:settings.comparator) = lv_dropdown_get_selected(page.comparator_dropdown) == 1U
                                       ? LogComparator::Below : LogComparator::Above;
             break;
         case kLogStopDelay: {

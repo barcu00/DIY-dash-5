@@ -220,6 +220,7 @@ ValidationResult AppConfig::validate() {
         setProfileId(can, "none");
     }
 
+    theme.normalize();
     validateUnits(units);
     validateTiles(dash_tiles);
     validateTiles(track_tiles);

@@ -129,6 +129,12 @@ bool readTile(JsonVariantConst in, TileConfig& tile, char* error, std::size_t ca
 
 void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDocument& document) {
     document.clear();
+    auto theme = document["theme"].to<JsonObject>();
+    theme["preset"] = config.theme.preset;
+    theme["background"] = config.theme.background;
+    theme["panel"] = config.theme.panel;
+    theme["border"] = config.theme.border;
+    theme["accent"] = config.theme.accent;
     document["schema"] = config.schema_version;
     document["source"] = config.data_source == DataSource::Can ? "can" : "demo";
     document["brightness"] = config.brightness_percent;
@@ -177,6 +183,10 @@ void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDo
     }
     JsonObject log = document["logging"].to<JsonObject>();
     log["autoStart"] = logging.auto_start;
+    log["combine"] = unsigned(logging.combine);
+    log["secondTrigger"] = unsigned(logging.second_trigger);
+    log["secondBelow"] = logging.second_comparator == LogComparator::Below;
+    log["secondThreshold"] = logging.second_threshold;
     log["trigger"] = static_cast<unsigned>(logging.trigger);
     log["below"] = logging.comparator == LogComparator::Below;
     log["threshold"] = logging.threshold_native;
@@ -200,6 +210,15 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
     if (source["source"].is<const char*>())
         config.data_source = std::strcmp(source["source"].as<const char*>(), "can") == 0
                                  ? DataSource::Can : DataSource::Demo;
+    if (!source["theme"].isNull()) {
+        auto theme = source["theme"];
+        for (auto key : {"preset","background","panel","border","accent"})
+            if (!theme[key].is<uint8_t>()) return fail(error, capacity, "Invalid theme");
+        config.theme = {theme["preset"].as<uint8_t>(), theme["background"].as<uint8_t>(),
+            theme["panel"].as<uint8_t>(), theme["border"].as<uint8_t>(), theme["accent"].as<uint8_t>()};
+        if (!config.theme.valid()) return fail(error, capacity, "Invalid theme color");
+        config.theme.normalize();
+    } else if (schema < 16) config.theme = {};
     readNumber(source["brightness"], config.brightness_percent);
     readBool(source["warningSound"], config.warning_sound_enabled);
     readNumber(source["trendWindow"], config.trend_window_s);
@@ -315,6 +334,17 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
     }
     JsonVariantConst log = source["logging"];
     if (log.is<JsonObjectConst>()) {
+        if (schema < 16) logging.combine = LogSettings::Combine::Single;
+        if (!log["combine"].isNull()) {
+            if (!log["combine"].is<unsigned>() || log["combine"].as<unsigned>() > 2 ||
+                !log["secondTrigger"].is<unsigned>() || log["secondTrigger"].as<unsigned>() >= parameterCount() ||
+                !log["secondBelow"].is<bool>() || !log["secondThreshold"].is<float>())
+                return fail(error, capacity, "Invalid second logging condition");
+            logging.combine = LogSettings::Combine(log["combine"].as<unsigned>());
+            logging.second_trigger = ParameterId(log["secondTrigger"].as<unsigned>());
+            logging.second_comparator = log["secondBelow"].as<bool>() ? LogComparator::Below : LogComparator::Above;
+            logging.second_threshold = log["secondThreshold"].as<float>();
+        }
         readBool(log["autoStart"], logging.auto_start);
         if (log["trigger"].is<unsigned>() && log["trigger"].as<unsigned>() < parameterCount())
             logging.trigger = static_cast<ParameterId>(log["trigger"].as<unsigned>());
@@ -336,6 +366,18 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
 
 void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
     document.clear();
+    auto presets = document["themes"].to<JsonArray>();
+    for(unsigned i=0;i<=DisplayTheme::custom;i++) {
+        const auto t=DisplayTheme::make(i);
+        auto p=presets.add<JsonArray>();
+        p.add(DisplayTheme::names[i]); p.add(t.background); p.add(t.panel); p.add(t.border); p.add(t.accent);
+    }
+    auto palette = document["palette"].to<JsonArray>();
+    for(unsigned i=0;i<DisplayTheme::count;i++) {
+        auto row=palette.add<JsonArray>();
+        row.add(DisplayTheme::dark[i]); row.add(DisplayTheme::surfaces[i]);
+        row.add(DisplayTheme::bright[i]); row.add(DisplayTheme::inks[i]);
+    }
     auto* pair = createLarge<CanPair>();
     if (pair) pair->configure(config);
     const CanProfile* profile = pair ? pair->profile() : nullptr;

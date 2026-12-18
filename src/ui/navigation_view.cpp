@@ -45,7 +45,7 @@ void createNavigationView(lv_obj_t* parent,int active,lv_event_cb_t callback) {
         lv_obj_set_style_pad_all(button,0,0); lv_obj_set_style_radius(button,0,0);
         lv_obj_set_style_shadow_width(button,0,0); lv_obj_set_style_border_width(button,0,0);
         lv_obj_set_style_bg_color(button,UiTheme::background(),0);
-        lv_obj_set_style_text_color(button,i==active ? UiTheme::blue():UiTheme::muted(),0);
+        lv_obj_set_style_text_color(button,i==active ? UiTheme::accent():UiTheme::muted(),0);
         void* index=reinterpret_cast<void*>(static_cast<intptr_t>(i));
         lv_obj_add_event_cb(button,separators,LV_EVENT_DRAW_MAIN,index);
         lv_obj_add_event_cb(button,drawNavigationIcon,LV_EVENT_DRAW_MAIN,index);
@@ -55,10 +55,24 @@ void createNavigationView(lv_obj_t* parent,int active,lv_event_cb_t callback) {
         lv_obj_align(label,LV_ALIGN_CENTER,i==2 ? 38:6,0);
         if(i==active) {
             auto* underline=lv_obj_create(button); lv_obj_remove_style_all(underline);
-            lv_obj_set_size(underline,168,3); lv_obj_set_style_bg_color(underline,UiTheme::blue(),0);
+            lv_obj_set_size(underline,168,3); lv_obj_set_style_bg_color(underline,UiTheme::accent(),0);
             lv_obj_set_style_bg_opa(underline,LV_OPA_COVER,0);
             lv_obj_clear_flag(underline,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_align(underline,LV_ALIGN_BOTTOM_MID,0,1);
+        }
+    }
+}
+
+void refreshNavigationTheme(lv_obj_t* parent) {
+    // Navigation buttons are direct children at the bottom of both data pages.
+    for (unsigned i=0;i<lv_obj_get_child_cnt(parent);++i) {
+        auto* button=lv_obj_get_child(parent,i);
+        if (!lv_obj_check_type(button,&lv_btn_class) ||
+            lv_obj_get_style_y(button,0)!=TileLayout::kNavigationY) continue;
+        lv_obj_set_style_bg_color(button,UiTheme::background(),0);
+        if (lv_obj_get_child_cnt(button)==2) {
+            lv_obj_set_style_text_color(button,UiTheme::accent(),0);
+            lv_obj_set_style_bg_color(lv_obj_get_child(button,1),UiTheme::accent(),0);
         }
     }
 }

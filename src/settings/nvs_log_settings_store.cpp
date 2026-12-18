@@ -10,10 +10,13 @@ bool NvsLogSettingsStore::load(LogSettings& settings) {
     Preferences preferences;
     if (!preferences.begin(kNamespace, true, NvsConfigBackend::kPartition)) return false;
     LogSettings candidate{};
-    const bool read = preferences.getBytesLength(kKey) == sizeof(candidate) &&
-                      preferences.getBytes(kKey, &candidate, sizeof(candidate)) ==
-                          sizeof(candidate);
+    const auto size = preferences.getBytesLength(kKey);
+    const bool legacy = size == offsetof(LogSettings, combine);
+    const bool read = (legacy || size == sizeof(candidate)) &&
+                      preferences.getBytes(kKey, &candidate, size) == size;
     preferences.end();
+    if (legacy && candidate.version == 1U) candidate.version = LogSettings::kVersion;
+    else if (legacy) return false;
     if (!read || !candidate.normalize()) return false;
     settings = candidate;
     return true;

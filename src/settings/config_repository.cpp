@@ -720,12 +720,13 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     // Schema 13 only fills padding of schema 12 (can_ack), so both have the
     // same stored size and are told apart by their version.
     const bool before14 = stored_size == offsetof(AppConfig, mapping);
-    const bool legacy = before14 || stored_size == offsetof(AppConfig, bus);
+    const bool from15 = stored_size == offsetof(AppConfig, theme);
+    const bool legacy = before14 || stored_size == offsetof(AppConfig, bus) || from15;
     if (!candidate_storage || (!legacy && stored_size != sizeof(AppConfig)) ||
         !backend_.read(candidate_storage.get(), stored_size) ||
         (before14 ? (candidate_storage->schema_version != 12U &&
                    candidate_storage->schema_version != 13U)
-                : candidate_storage->schema_version != (legacy ? 14U : AppConfig::kSchemaVersion))) {
+                : candidate_storage->schema_version != (from15 ? 15U : legacy ? 14U : AppConfig::kSchemaVersion))) {
         AppConfig::setDefaults(config);
         return LoadResult::DefaultsUsed;
     }
@@ -735,7 +736,7 @@ LoadResult ConfigRepository::load(AppConfig& config) {
         // The byte was padding in schema 12: never trust its content.
         candidate.can_ack = false;
     }
-    if (legacy) candidate.resetTileSources();
+    if (legacy && !from15) candidate.resetTileSources();
     candidate.schema_version = AppConfig::kSchemaVersion;
 
     const bool normalized = normalizeLegacyShiftRange(candidate.shift);

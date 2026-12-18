@@ -406,7 +406,7 @@ void Ui::setRaceChronoDraftEnabled(bool enabled) {
 
 void Ui::raceChronoBackEvent(lv_event_t*) {
     if (!instance_) return;
-    instance_->requestSettingsExit(SettingsCategory::DataCan);
+    instance_->requestSettingsExit(SettingsCategory::Home);
 }
 
 bool Ui::takeRaceChronoRestart() {

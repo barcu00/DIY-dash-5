@@ -1144,6 +1144,24 @@ void test_schema_v12_migration_keeps_settings_and_turns_can_ack_off() {
                             static_cast<uint8_t>(repository.load(reloaded)));
 }
 
+void test_schema15_keeps_sources_and_defaults_theme() {
+    static AppConfig old;
+    AppConfig::setDefaults(old);
+    old.schema_version = 15;
+    old.track_tiles[1].can_source = 2;
+    static MemoryBackend backend;
+    TEST_ASSERT_TRUE(backend.write(&old, offsetof(AppConfig, theme)));
+    ConfigRepository repo(backend);
+    static AppConfig loaded;
+    TEST_ASSERT_TRUE(repo.load(loaded) == LoadResult::Migrated);
+    TEST_ASSERT_EQUAL_UINT8(2, loaded.track_tiles[1].can_source);
+    TEST_ASSERT_EQUAL_UINT8(0, loaded.theme.preset);
+    loaded.theme = DisplayTheme::make(2);
+    TEST_ASSERT_TRUE(repo.saveCandidate(loaded,old));
+    TEST_ASSERT_TRUE(repo.load(loaded) == LoadResult::Loaded);
+    TEST_ASSERT_EQUAL_UINT8(3, loaded.theme.accent);
+}
+
 void test_schema14_preserves_mapping_and_clears_tile_padding() {
     static AppConfig old;
     AppConfig::setDefaults(old);
@@ -1192,6 +1210,7 @@ void test_can_ack_round_trips_in_schema_13() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_schema15_keeps_sources_and_defaults_theme);
     RUN_TEST(test_schema14_preserves_mapping_and_clears_tile_padding);
     RUN_TEST(test_schema13_migration_preserves_ack);
     RUN_TEST(test_schema_v12_migration_keeps_settings_and_turns_can_ack_off);

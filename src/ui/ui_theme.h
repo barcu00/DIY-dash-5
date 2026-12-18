@@ -1,9 +1,12 @@
 #pragma once
 #include <lvgl.h>
+#include "settings/display_theme.h"
 namespace UiTheme {
-inline lv_color_t background() { return lv_color_hex(0x000203); }
-inline lv_color_t panel() { return background(); }
-inline lv_color_t border() { return lv_color_hex(0x707780); }
+inline DisplayTheme current{};
+inline lv_color_t accent() { return lv_color_hex(DisplayTheme::inks[current.accent]); }
+inline lv_color_t background() { return lv_color_hex(DisplayTheme::surfaces[current.background]); }
+inline lv_color_t panel() { return lv_color_hex(DisplayTheme::surfaces[current.panel]); }
+inline lv_color_t border() { return lv_color_hex(DisplayTheme::inks[current.border]); }
 inline lv_color_t text() { return lv_color_hex(0xF8FBFF); }
 inline lv_color_t muted() { return lv_color_hex(0xA7BED4); }
 inline lv_color_t blue() { return lv_color_hex(0x00D5F4); }

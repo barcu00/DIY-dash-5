@@ -1,4 +1,5 @@
 #pragma once
+#include "settings/display_theme.h"
 #include "ecu/can_id_mapping.h"
 
 #include <array>
@@ -128,7 +129,7 @@ struct CanBusSettings {
 };
 
 struct AppConfig {
-    static constexpr uint32_t kSchemaVersion = 15U;
+    static constexpr uint32_t kSchemaVersion = 16U;
     static constexpr std::size_t kDashTileCount = 14U;
     static constexpr std::size_t kTrackTileCount = 12U;
     static constexpr std::size_t kLayoutTileCapacity = 14U;
@@ -167,6 +168,7 @@ struct AppConfig {
     uint16_t trend_window_s = 15U;
     CanIdMapping mapping{};
     CanBusSettings bus{};
+    alignas(4) DisplayTheme theme{};  // starts after schema 15 trailing padding
 
     void resetTileSources() {
         auto clear = [](auto& bank) { for (auto& t : bank) t.can_source = 0; };

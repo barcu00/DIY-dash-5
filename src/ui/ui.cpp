@@ -84,6 +84,7 @@ void Ui::styleScreen(lv_obj_t* screen) {
     lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 }
 void Ui::begin(AppConfig& config, BoardDisplay& board) {
+    UiTheme::current=config.theme;
     instance_ = this; config_ = &config; board_ = &board;
     settings_draft_ = config;
     createDataPage(Page::Dash, config); createDataPage(Page::Track, config);
@@ -119,6 +120,10 @@ void Ui::createNavigation(lv_obj_t* parent, Page active) {
     createNavigationView(parent,static_cast<int>(active),navEvent);
 }
 void Ui::applyLayout(Page page, const AppConfig& config) {
+    UiTheme::current=config.theme;
+    auto* screen=page==Page::Dash?dash_:track_;
+    styleScreen(screen);
+    refreshNavigationTheme(screen);
     const PageId id = page == Page::Dash ? PageId::Dash : PageId::Track;
     const auto layout = selectedLayout(config, id);
     const auto tiles = activeTiles(config, id);
@@ -203,8 +208,8 @@ void Ui::clearSettingsWidgets() {
 }
 
 lv_obj_t* Ui::createSettingsPanel(const char* title) {
-    makeLabel(settings_, title, 310, 20, &lv_font_montserrat_24,
-              UiTheme::text());
+    auto* heading=makeLabel(settings_,title,0,0,&lv_font_montserrat_24,UiTheme::text());
+    lv_obj_align(heading,LV_ALIGN_TOP_MID,0,20);
     settings_message_ = makeLabel(settings_, settings_feedback_, 660, 27,
                                   &lv_font_montserrat_12,
                                   UiTheme::yellow());
@@ -219,6 +224,7 @@ lv_obj_t* Ui::createSettingsPanel(const char* title) {
 }
 
 void Ui::showSettings(SettingsCategory category) {
+    UiTheme::current=config_->theme;
     settings_flow_.open(category);
     clearSettingsWidgets();
     lv_obj_t* previous = settings_;
@@ -226,12 +232,12 @@ void Ui::showSettings(SettingsCategory category) {
     styleScreen(settings_);
     lv_obj_t* panel = createSettingsPanel(
         category == SettingsCategory::Home ? "SETTINGS" :
-        category == SettingsCategory::Display ? "DISPLAY" :
+        category == SettingsCategory::Display ? "DISPLAY & THEME" :
         category == SettingsCategory::DataCan ? "DATA & CAN" :
         category == SettingsCategory::RaceChrono ? "RACECHRONO" :
         category == SettingsCategory::ShiftLight ? "RPM & SHIFT LIGHT" :
-        category == SettingsCategory::Units ? "UNITS" :
-        category == SettingsCategory::Layouts ? "LAYOUTS" :
+        category == SettingsCategory::Units ? "UNITS & TRIP" :
+        category == SettingsCategory::Layouts ? "LAYOUTS & TILES" :
         category == SettingsCategory::Odometer ? "ODOMETER & TRIP" :
         category == SettingsCategory::Logging ? "LOGGING" :
         category == SettingsCategory::Sources ? "CAN SOURCES" :
@@ -241,9 +247,10 @@ void Ui::showSettings(SettingsCategory category) {
     if (category != SettingsCategory::Home) {
         // CUSTOM PROFILE returns to DATA & CAN; an unsaved draft is dropped.
         settings_back_ = category == SettingsCategory::CustomProfile || category == SettingsCategory::CanMapping ||
-            category == SettingsCategory::Sources || category == SettingsCategory::Monitor
+            category == SettingsCategory::Sources || category == SettingsCategory::Monitor ||
+            category == SettingsCategory::Odometer
             ? makeButton(settings_, "< BACK", 20, 18, 120, 38, settingsCategoryEvent,
-                         reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::DataCan)))
+                         reinterpret_cast<void*>(static_cast<intptr_t>(category==SettingsCategory::Odometer ? SettingsCategory::Units : SettingsCategory::DataCan)))
             : makeButton(settings_, "< BACK", 20, 18, 120, 38,
                          category == SettingsCategory::RaceChrono
                              ? raceChronoBackEvent : settingsBackEvent);
@@ -270,37 +277,75 @@ void Ui::showSettings(SettingsCategory category) {
 }
 
 void Ui::createSettingsHome(lv_obj_t* panel) {
-    constexpr const char* names[] = {
-        "DISPLAY", "DATA & CAN", "RPM & SHIFT LIGHT", "UNITS",
-        "LAYOUTS", "ODOMETER & TRIP", "SYSTEM", "LOGGING"};
-    constexpr SettingsCategory categories[] = {
-        SettingsCategory::Display, SettingsCategory::DataCan,
-        SettingsCategory::ShiftLight, SettingsCategory::Units,
-        SettingsCategory::Layouts, SettingsCategory::Odometer,
-        SettingsCategory::System, SettingsCategory::Logging};
-    constexpr int kCards = sizeof(categories) / sizeof(categories[0]);
-    for (int index = 0; index < kCards; ++index) {
-        const int column = index % 4;
-        const int row = index / 4;
-        makeSettingsCard(panel, names[index], column * 192 + 6,
-                         row * 166 + 6, 180, 154,
-                         settingsCategoryEvent,
-                         reinterpret_cast<void*>(static_cast<intptr_t>(
-                             categories[index])));
+    struct Entry { SettingsCategory category; const char* title; const char* detail; };
+    constexpr Entry items[] = {
+        {SettingsCategory::Display,"DISPLAY & THEME","Brightness, colors and trends"},
+        {SettingsCategory::Layouts,"LAYOUTS & TILES","DASH and TRACK presets"},
+        {SettingsCategory::DataCan,"DATA & CAN","Sources, profiles and monitor"},
+        {SettingsCategory::ShiftLight,"RPM & SHIFT LIGHT","Scale, thresholds and flash"},
+        {SettingsCategory::Logging,"LOGGING","Recording, triggers and channels"},
+        {SettingsCategory::RaceChrono,"RACECHRONO","Connection and live channels"},
+        {SettingsCategory::Units,"UNITS & TRIP","Measurement units and odometer"},
+        {SettingsCategory::System,"SYSTEM","Device, warning sound and reset"}
+    };
+    for (int i=0;i<8;i++) {
+        const auto& item=items[i];
+        auto* card=makeSettingsCard(panel,item.title,4+(i%2)*384,2+(i/2)*87,376,80,
+            settingsCategoryEvent,reinterpret_cast<void*>(static_cast<intptr_t>(item.category)));
+        auto* title=lv_obj_get_child(card,0);
+        lv_obj_set_style_text_font(title,&lv_font_montserrat_16,0);
+        lv_obj_set_style_text_color(title,UiTheme::text(),0);
+        lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_LEFT,0);
+        lv_obj_set_style_pad_all(card,0,0);
+        lv_obj_align(title,LV_ALIGN_TOP_LEFT,18,15);
+        makeLabel(card,item.detail,18,45,&lv_font_montserrat_12,UiTheme::muted());
+        makeLabel(card,">",338,25,&lv_font_montserrat_24,UiTheme::accent());
     }
+}
+
+void Ui::refreshThemePreview() {
+    const auto& t=settingsConfig().theme;
+    const unsigned selected[]={t.preset,t.background,t.panel,t.border,t.accent};
+    for(int i=0;i<5;i++) lv_dropdown_set_selected(themeSelectors_[i],selected[i]);
+    lv_obj_set_style_bg_color(themePreview_,lv_color_hex(DisplayTheme::surfaces[t.background]),0);
+    lv_obj_set_style_bg_color(themeTile_,lv_color_hex(DisplayTheme::surfaces[t.panel]),0);
+    lv_obj_set_style_border_color(themeTile_,lv_color_hex(DisplayTheme::inks[t.border]),0);
+    lv_obj_set_style_text_color(themeLabel_,lv_color_hex(DisplayTheme::inks[t.accent]),0);
+}
+
+void Ui::themeEvent(lv_event_t* event) {
+    auto* ui=instance_;
+    if(!ui || ui->pending_settings_exit_) return;
+    auto* candidate=ui->draftCandidate(ui->settings_draft_);
+    if(!candidate) return;
+    auto& t=candidate->theme;
+    auto* target=lv_event_get_target(event);
+    if(lv_event_get_code(event)==LV_EVENT_CLICKED) t={};
+    else if(target==ui->themeSelectors_[0]) {
+        unsigned index=lv_dropdown_get_selected(target);
+        if(index==DisplayTheme::custom) t.preset=index;
+        else t=DisplayTheme::make(index);
+    } else {
+        t.preset=DisplayTheme::custom;
+        t.background=lv_dropdown_get_selected(ui->themeSelectors_[1]);
+        t.panel=lv_dropdown_get_selected(ui->themeSelectors_[2]);
+        t.border=lv_dropdown_get_selected(ui->themeSelectors_[3]);
+        t.accent=lv_dropdown_get_selected(ui->themeSelectors_[4]);
+    }
+    if(ui->stageSettings(*candidate,false)) ui->refreshThemePreview();
 }
 
 void Ui::createDisplaySettings(lv_obj_t* panel) {
     const AppConfig& settings = settingsConfig();
-    makeLabel(panel, "Brightness", 28, 40, &lv_font_montserrat_14,
+    makeLabel(panel, "Brightness", 12, 21, &lv_font_montserrat_14,
               UiTheme::text());
     brightness_slider_ = lv_slider_create(panel);
-    lv_obj_set_pos(brightness_slider_, 190, 50);
+    lv_obj_set_pos(brightness_slider_, 164, 21);
     lv_obj_set_size(brightness_slider_, 480, 20);
     lv_slider_set_range(brightness_slider_, 20, 100);
     lv_slider_set_value(brightness_slider_, settings.brightness_percent,
                         LV_ANIM_OFF);
-    brightness_value_ = makeLabel(panel, "", 685, 42,
+    brightness_value_ = makeLabel(panel, "", 685, 21,
                                   &lv_font_montserrat_14, UiTheme::blue());
     char value[12];
     std::snprintf(value, sizeof(value), "%u%%",
@@ -315,13 +360,41 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
                         reinterpret_cast<void*>(BrightnessCommit));
     lv_obj_add_event_cb(brightness_slider_, settingsEvent, LV_EVENT_PRESSED,
                         reinterpret_cast<void*>(BrightnessPreview));
-    settings_status_ = makeLabel(panel, "", 28, 125,
-                                 &lv_font_montserrat_14, UiTheme::muted());
-    makeLabel(panel, "ENDURANCE TREND", 28, 248, &lv_font_montserrat_14, UiTheme::text());
-    makeLabel(panel, "History shown next to each value", 28, 270,
-              &lv_font_montserrat_12, UiTheme::muted());
+    constexpr const char* labels[]={"PRESET","BACKGROUND","TILE FILL","BORDER","ACCENT"};
+    for(int i=0;i<5;i++){
+        const int x=i==0?12:(i%2?12:230);
+        const int y=i==0?66:(i<3?146:226);
+        makeLabel(panel,labels[i],x,y,&lv_font_montserrat_12,UiTheme::muted());
+        auto* d=themeSelectors_[i]=lv_dropdown_create(panel);
+        lv_obj_set_pos(d,x,y+18);
+        lv_obj_set_size(d,206,46);
+        lv_dropdown_clear_options(d);
+        for(unsigned j=0;j<(i==0?5U:DisplayTheme::count);j++)
+            lv_dropdown_add_option(d,i==0?DisplayTheme::names[j]:i<3?DisplayTheme::dark[j]:DisplayTheme::bright[j],LV_DROPDOWN_POS_LAST);
+        lv_obj_add_event_cb(d,themeEvent,LV_EVENT_VALUE_CHANGED,nullptr);
+    }
+    makeSettingsCard(panel,"RESET COLORS",230,84,206,46,themeEvent,nullptr);
+    themePreview_=lv_obj_create(panel);
+    lv_obj_set_pos(themePreview_,454,84);
+    lv_obj_set_size(themePreview_,300,206);
+    lv_obj_set_style_pad_all(themePreview_,0,0);
+    lv_obj_set_style_border_width(themePreview_,1,0);
+    lv_obj_set_style_border_color(themePreview_,UiTheme::muted(),0);
+    themeTile_=lv_obj_create(themePreview_);
+    lv_obj_set_pos(themeTile_,34,22);
+    lv_obj_set_size(themeTile_,230,116);
+    lv_obj_set_style_pad_all(themeTile_,0,0);
+    lv_obj_set_style_border_width(themeTile_,2,0);
+    auto* caption=makeLabel(themeTile_,"OIL TEMP",0,0,&lv_font_montserrat_14,UiTheme::muted());
+    lv_obj_align(caption,LV_ALIGN_TOP_MID,0,15);
+    auto* valueLabel=makeLabel(themeTile_,"108",0,0,&lv_font_montserrat_48,UiTheme::text());
+    lv_obj_align(valueLabel,LV_ALIGN_CENTER,0,11);
+    themeLabel_=makeLabel(themePreview_,"DASH",0,0,&lv_font_montserrat_20,UiTheme::accent());
+    lv_obj_align(themeLabel_,LV_ALIGN_BOTTOM_MID,0,-22);
+    refreshThemePreview();
+    makeLabel(panel,"ENDURANCE TREND",12,316,&lv_font_montserrat_12,UiTheme::muted());
     trend_window_dropdown_ = lv_dropdown_create(panel);
-    lv_obj_set_pos(trend_window_dropdown_, 300, 240);
+    lv_obj_set_pos(trend_window_dropdown_,230,302);
     lv_obj_set_size(trend_window_dropdown_, 160, 44);
     lv_dropdown_set_options(trend_window_dropdown_, "5 s\n10 s\n15 s\n20 s");
     const uint16_t window = settings.trend_window_s;
@@ -392,19 +465,13 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
               100, 140, &lv_font_montserrat_12, UiTheme::muted());
     settings_status_ = makeLabel(panel, "", 24, 184,
                                  &lv_font_montserrat_14, UiTheme::muted());
-    makeButton(panel, "MONITOR", 205, 264, 164, 52, settingsCategoryEvent,
+    makeButton(panel, "MONITOR", 24, 264, 220, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Monitor)));
-    makeButton(panel, "CAN RX IDs", 382, 264, 164, 52, settingsCategoryEvent,
+    makeButton(panel, "CAN RX IDs", 274, 264, 220, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CanMapping)));
-    makeButton(panel, "CUSTOM PROFILE", 559, 264, 180, 52, settingsCategoryEvent,
+    makeButton(panel, "CUSTOM PROFILE", 524, 264, 220, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CustomProfile)));
-    lv_obj_t* racechrono = makeButton(
-        panel, "RACECHRONO", 24, 264, 168, 52, settingsCategoryEvent,
-        reinterpret_cast<void*>(static_cast<intptr_t>(
-            SettingsCategory::RaceChrono)));
-    lv_obj_set_style_bg_color(racechrono, UiTheme::panel(), 0);
-    lv_obj_set_style_border_color(racechrono, UiTheme::border(), 0);
-    lv_obj_set_style_border_width(racechrono, 1, 0);
+
 }
 
 
@@ -642,6 +709,8 @@ void Ui::createUnitSettings(lv_obj_t* panel) {
                             LV_EVENT_VALUE_CHANGED,
                             reinterpret_cast<void*>(UnitsChanged));
     }
+    makeSettingsCard(panel,"ODOMETER & TRIP  >",228,264,312,58,settingsCategoryEvent,
+                     reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Odometer)));
     makeLabel(panel, "Unit changes apply to DASH, TRACK and warnings", 170, 210,
               &lv_font_montserrat_14, UiTheme::muted());
 }
@@ -722,10 +791,9 @@ void Ui::createSystemSettings(lv_obj_t* panel) {
                   : "Buzzer unavailable on this board",
               24, 210,
               &lv_font_montserrat_12, UiTheme::muted());
-    makeLabel(panel, "Firmware and runtime information", 24, 26,
-              &lv_font_montserrat_14, UiTheme::text());
-    settings_status_ = makeLabel(panel, "", 24, 78,
-                                 &lv_font_montserrat_14, UiTheme::muted());
+    makeLabel(panel,"DIY DASH   /   800 x 480",24,26,&lv_font_montserrat_20,UiTheme::accent());
+    makeLabel(panel,"Firmware build  " __DATE__ "  " __TIME__,24,72,&lv_font_montserrat_14,UiTheme::text());
+    makeLabel(panel,"Save a backup in Web Config before a factory reset.",24,106,&lv_font_montserrat_14,UiTheme::muted());
     makeButton(panel, "RESET DASH", 24, 248, 220, 58, settingsResetEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(
                    SettingsResetTarget::DashLayout)));
@@ -798,12 +866,7 @@ void Ui::update(const CompositeTelemetryView& state,
         update_policy_.shouldUpdateSettingsStatus(diagnostics.uptime_ms)) {
         char buffer[256];
         buffer[0] = '\0';
-        if (settings_flow_.category() == SettingsCategory::Display) {
-            std::snprintf(buffer, sizeof(buffer),
-                "Free heap: %u KiB\nPSRAM total: %u KiB\nDisplay: 800 x 480 RGB565\nRGB buffers: 1500 KiB | LVGL: 512 KiB PSRAM",
-                static_cast<unsigned>(diagnostics.free_heap / 1024U),
-                static_cast<unsigned>(diagnostics.psram_total / 1024U));
-        } else if (settings_flow_.category() == SettingsCategory::DataCan) {
+        if (settings_flow_.category() == SettingsCategory::DataCan) {
             std::snprintf(buffer, sizeof(buffer),
                 "CAN: %s  |  %s\nRX: %u  |  rejected: %u  |  mappings: %u\n"
                 "Dropped: %u  |  bus errors: %u%s",
@@ -821,16 +884,7 @@ void Ui::update(const CompositeTelemetryView& state,
                               static_cast<unsigned>(status.ecu_answers),
                               static_cast<unsigned>(status.ecu_failures));
             }
-        } else if (settings_flow_.category() == SettingsCategory::System) {
-            std::snprintf(buffer, sizeof(buffer),
-                "Uptime: %u s\nFree heap: %u KiB\nPSRAM total: %u KiB\nUI updates: %u",
-                static_cast<unsigned>(diagnostics.uptime_ms / 1000U),
-                static_cast<unsigned>(diagnostics.free_heap / 1024U),
-                static_cast<unsigned>(diagnostics.psram_total / 1024U),
-                static_cast<unsigned>(diagnostics.ui_updates));
         }
-        // Only the three diagnostic categories own this label's text; other
-        // pages (e.g. RPM) use it for static hints.
         if (buffer[0] != '\0' &&
             std::strcmp(lv_label_get_text(settings_status_), buffer) != 0)
             lv_label_set_text(settings_status_, buffer);

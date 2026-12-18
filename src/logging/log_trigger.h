@@ -22,7 +22,7 @@ public:
     void manualStart();
     void manualStop();
     LogCommand update(const LogSettings& settings, const SignalValue& trigger,
-                      bool recording, uint32_t now_ms);
+                      bool recording, uint32_t now_ms, const SignalValue& second = {});
     bool manual() const { return manual_; }
 
     static bool conditionMet(const LogSettings& settings, const SignalValue& trigger);

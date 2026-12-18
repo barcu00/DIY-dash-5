@@ -21,8 +21,13 @@ bool LogTrigger::conditionMet(const LogSettings& settings, const SignalValue& tr
 }
 
 LogCommand LogTrigger::update(const LogSettings& settings, const SignalValue& trigger,
-                              bool recording, uint32_t now_ms) {
-    const bool condition = conditionMet(settings, trigger);
+                              bool recording, uint32_t now_ms, const SignalValue& second) {
+    bool condition = conditionMet(settings, trigger);
+    if (settings.combine != LogSettings::Combine::Single) {
+        const bool other = second.valid && (settings.second_comparator == LogComparator::Above
+            ? second.value > settings.second_threshold : second.value < settings.second_threshold);
+        condition = settings.combine == LogSettings::Combine::All ? condition && other : condition || other;
+    }
     if (!condition) armed_ = true;
 
     if (stop_requested_) {

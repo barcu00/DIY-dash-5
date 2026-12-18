@@ -118,7 +118,7 @@ void DataLogger::service(const CompositeTelemetryView& view, const UnitSettings&
     }
 
     const LogCommand command = trigger_.update(settings_, view.get(settings_.trigger),
-                                               status_.recording, now_ms);
+                                               status_.recording, now_ms, view.get(settings_.second_trigger));
     if (command == LogCommand::Start) {
         if (start(units, source, profile, racechrono_enabled, now_ms)) status_.manual = trigger_.manual();
         else trigger_.manualStop();  // do not retry every frame; wait for a new trigger

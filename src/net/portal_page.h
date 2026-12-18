@@ -132,10 +132,11 @@ function viewWizard(v){
  v.append(el('div',{className:'row'},step>0?el('button',{on:['click',()=>{step--;render()}]},'< Back'):null,
   step<STEPS.length-1?el('button',{className:'primary',on:['click',()=>{step++;render()}]},'Next >'):null));
 }
-function finish(box){const g=C.logging;const c=conv(g.trigger);
+function finish(box){const g=C.logging;
+ const description=(id,below,threshold)=>{const c=conv(id);return pname(id)+(below?' below ':' above ')+round(threshold*c.k+c.o)+' '+c.unit};
  box.append(el('h2',{},'Ready to save'),el('p',{},'Data: '+(C.source==='can'?profileName(C.can.profile)+' at '+C.can.bitrate/1000+' kbit/s':'demo data')),
   el('p',{},'DASH screen: '+K.layouts[C.layouts.dash].name+', TRACK screen: '+K.layouts[C.layouts.track].name),
-  el('p',{},g.autoStart?'Logging starts by itself when '+pname(g.trigger)+' is '+(g.below?'below':'above')+' '+round(g.threshold*c.k+c.o)+' '+c.unit+'.':'Logging starts only when you press START LOG.'),
+  el('p',{},g.autoStart?'Logging starts when '+description(g.trigger,g.below,g.threshold)+(g.combine?(g.combine===1?' AND ':' OR ')+description(g.secondTrigger,g.secondBelow,g.secondThreshold):'')+'.':'Logging starts only when you press START LOG.'),
   el('button',{className:'primary',on:['click',save]},'Save to dash'));
 }
 // ---------- Engine data ----------
@@ -294,7 +295,24 @@ function tileEditor(t,slot){const p=K.parameters[t.p]||{};const box=el('section'
   if(b.on&&adv)box.append(el('div',{className:'grid'},field('Starts at',unum(b,'min',t.p)),field('Ready (green) from',unum(b,'ready',t.p)),field('Red from',unum(b,'red',t.p)),field('Ends at',unum(b,'max',t.p))));}
  return box}
 // ---------- Display ----------
+function themeSettings(v){
+ const t=C.theme,keys=['background','panel','border','accent'];
+ const palette=(i,key)=>'#'+K.palette[t[key]][i<2?1:3].toString(16).padStart(6,'0');
+ function preset(){
+  if(t.preset!==4)keys.forEach((key,i)=>t[key]=K.themes[t.preset][i+1]);
+  render()
+ }
+ const sample=el('div',{style:'padding:20px;text-align:center;border-radius:12px;background:'+palette(0,keys[0])},
+  el('div',{style:'padding:12px;border-radius:8px;font-size:26px;background:'+palette(1,keys[1])+';border:2px solid '+palette(2,keys[2])},'OIL TEMP   108 °C'),
+  el('b',{style:'display:block;margin-top:12px;color:'+palette(3,keys[3])},'DASH'));
+ v.append(el('section',{},el('h2',{},'Display & theme'),
+  el('div',{className:'row'},field('Preset',sel(t,'preset',K.themes.map((p,i)=>[i,p[0]]),preset)),
+  ...keys.map((key,i)=>field(['Background','Tile fill','Border','Accent'][i],
+   sel(t,key,K.palette.map((p,j)=>[j,p[i<2?0:2]]),()=>{t.preset=4;render()}))),
+  el('button',{on:['click',()=>{t.preset=0;preset();changed()}]},'Reset colors')),sample))
+}
 function viewDisplay(v){const s=C.shift;
+ themeSettings(v);
  const unitsBox=el('section');unitsChoice(unitsBox);
  const bright=el('span',{},'Brightness '+C.brightness+'%');
  v.append(el('section',{},el('h2',{},'Screen'),el('label',{},bright,el('input',{type:'range',min:20,max:100,value:C.brightness,on:['input',e=>{C.brightness=Number(e.target.value);bright.textContent='Brightness '+C.brightness+'%';changed()}]})),
@@ -325,10 +343,14 @@ function splashBox(){
 function loggingChoice(box){const g=C.logging;const order=K.logOrder.map(i=>K.parameters[i]);
  box.append(el('h2',{},'Data logging'),el('p',{className:'muted'},'The dash records values 20 times a second to CSV files on the TF card.'),
   chk(g,'autoStart','Start and stop logging by itself',render));
- if(g.autoStart)box.append(el('div',{className:'row'},el('span',{},'Start when'),sel(g,'trigger',order.map(p=>[p.id,p.short]),render),el('span',{},'is'),
-  sel(g,'below',[[false,'above'],[true,'below']]),unum(g,'threshold',g.trigger),el('span',{},'and stop'),
-  sel(g,'stopDelay',[[5,'5 s'],[10,'10 s'],[30,'30 s'],[60,'1 min'],[120,'2 min']]),el('span',{},'after that is no longer true.')),
-  el('p',{className:'small muted'},'Example: RPM above 500 starts logging when the engine runs.'));
+ if(g.autoStart){
+  const condition=(label,key,op,val)=>el('div',{className:'row'},el('b',{},label),
+   sel(g,key,order.map(p=>[p.id,p.short]),render),sel(g,op,[[false,'above'],[true,'below']]),unum(g,val,g[key]));
+  box.append(condition('A','trigger','below','threshold'),
+   field('Start when',sel(g,'combine',[[0,'A only'],[1,'A AND B'],[2,'A OR B']],render)));
+  if(g.combine)box.append(condition('B','secondTrigger','secondBelow','secondThreshold'));
+  box.append(field('Stop after the combined condition remains false',sel(g,'stopDelay',[[5,'5 s'],[10,'10 s'],[30,'30 s'],[60,'1 min'],[120,'2 min']])))
+ }
  else box.append(el('p',{className:'small muted'},'You can always start and stop a log with START LOG in SETTINGS > LOGGING on the dash.'));
 }
 function viewLogging(v){const g=C.logging;const box=el('section');loggingChoice(box);v.append(box);

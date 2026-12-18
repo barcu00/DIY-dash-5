@@ -10,6 +10,7 @@
 // Widgets of SETTINGS > LOGGING. Created in PSRAM when the page opens and
 // destroyed with it, so the page costs Ui a single pointer.
 struct LoggingPage {
+    bool edit_second = false;
     lv_obj_t* panel = nullptr;
     // Main view.
     lv_obj_t* card_state = nullptr;
