@@ -106,6 +106,7 @@ struct TileConfig {
     TileWarningConfig warning{};
     TemperatureBarConfig temperature_bar{};
     FlagActiveColor flag_active_color = FlagActiveColor::Yellow;
+    uint8_t can_source = 0; // 0 merged, 1 chassis, 2 ECU (old tail padding)
 };
 
 TemperatureBarConfig defaultTemperatureBarConfig(ParameterId parameter);
@@ -119,8 +120,15 @@ struct RaceChronoSettings {
     bool enabled = false;
 };
 
+static_assert(sizeof(TileConfig) == 44, "Preserve schema 14 tile layout");
+struct CanBusSettings {
+    std::array<char,32> chassis{{'n','o','n','e'}};
+    uint8_t mode = 0; // legacy single, PT, ECU, OBD, custom
+    uint8_t priority = 0; // auto, chassis, ECU
+};
+
 struct AppConfig {
-    static constexpr uint32_t kSchemaVersion = 14U;
+    static constexpr uint32_t kSchemaVersion = 15U;
     static constexpr std::size_t kDashTileCount = 14U;
     static constexpr std::size_t kTrackTileCount = 12U;
     static constexpr std::size_t kLayoutTileCapacity = 14U;
@@ -158,6 +166,16 @@ struct AppConfig {
     // ENDURANCE trend window in seconds: 5, 10, 15 or 20 (schema 11).
     uint16_t trend_window_s = 15U;
     CanIdMapping mapping{};
+    CanBusSettings bus{};
+
+    void resetTileSources() {
+        auto clear = [](auto& bank) { for (auto& t : bank) t.can_source = 0; };
+        clear(dash_tiles); clear(track_tiles);
+        for (auto& bank : dash_alternate_tiles) clear(bank);
+        for (auto& bank : track_alternate_tiles) clear(bank);
+        for (auto& bank : dash_extra_tiles) clear(bank);
+        for (auto& bank : track_extra_tiles) clear(bank);
+    }
 
     static AppConfig defaults();
     static void setDefaults(AppConfig& config);

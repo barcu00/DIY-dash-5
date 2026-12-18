@@ -412,7 +412,7 @@ void TileView::update(const TileConfig& config, const UnitSettings& units,
         last_data_lost_ = data_lost;
     }
 
-    const SignalValue& source = state.get(config.parameter);
+    const SignalValue& source = state.get(config.parameter, config.can_source);
     const SignalValue raw = supported ? source : SignalValue{};
     if (trend_mode_ && trend_.sample(raw.value, raw.valid, now_ms))
         lv_obj_invalidate(trend_view_);

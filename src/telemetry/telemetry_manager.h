@@ -7,10 +7,13 @@
 #include "ecu/ecu_can_decoder.h"
 #include "telemetry/mock_telemetry.h"
 
+struct CanPair;
 class TelemetryManager {
 public:
     TelemetryManager(EcuCanDecoder& decoder, uint32_t can_timeout_ms);
 
+    void attach(CanPair* p) { pair_ = p; }
+    uint8_t lastMatch() const { return last_match_; }
     void setMapping(const CanIdMapping& m) { decoder_.setMapping(m); }
     void selectProfile(const CanProfile* profile, uint32_t now_ms);
     void selectSource(DataSource source, uint32_t now_ms);
@@ -28,6 +31,8 @@ public:
     std::size_t mappingCount() const;
 
 private:
+    CanPair* pair_ = nullptr;
+    uint8_t last_match_ = 0;
     EcuCanDecoder& decoder_;
     MockTelemetry demo_;
     VehicleState can_state_{};

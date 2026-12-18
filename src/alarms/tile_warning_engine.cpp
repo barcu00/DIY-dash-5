@@ -36,7 +36,7 @@ const TileConfig& TileWarningEngine::tileAt(const AppConfig& config,
 
 bool TileWarningEngine::sameSignature(const RuntimeWarning& runtime,
                                       const TileConfig& tile) {
-    return runtime.signature_valid && runtime.parameter == tile.parameter &&
+    return runtime.signature_valid && runtime.can_source == tile.can_source && runtime.parameter == tile.parameter &&
            runtime.direction == tile.warning.direction &&
            runtime.threshold_native == tile.warning.threshold_native &&
            runtime.hysteresis_native == tile.warning.hysteresis_native &&
@@ -47,6 +47,7 @@ void TileWarningEngine::setSignature(RuntimeWarning& runtime,
                                      const TileConfig& tile) {
     runtime.phase = TileAlarmPhase::Safe;
     runtime.signature_valid = true;
+    runtime.can_source = tile.can_source;
     runtime.parameter = tile.parameter;
     runtime.direction = tile.warning.direction;
     runtime.threshold_native = tile.warning.threshold_native;
@@ -103,7 +104,7 @@ void TileWarningEngine::evaluate(const AppConfig& config,
             setSignature(runtime, tile);
         }
 
-        const SignalValue& signal = state.get(tile.parameter);
+        const SignalValue& signal = state.get(tile.parameter, tile.can_source);
         if (!signal.valid) {
             // A pending breach was never confirmed: drop it. An active
             // warning stays latched with its last value; losing the sensor

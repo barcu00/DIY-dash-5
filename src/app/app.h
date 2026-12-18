@@ -3,6 +3,8 @@
 #include "alarms/alarm_manager.h"
 #include "board/board_display.h"
 #include "can/can_driver.h"
+#include "ecu/can_pair.h"
+#include "ecu/can_monitor.h"
 #include "config/dashboard_config.h"
 #include "ecu/ecu_can_decoder.h"
 #include "ecu/uds_poller.h"
@@ -50,6 +52,9 @@ private:
 
     BoardDisplay board_;
     CanDriver can_;
+    CanPair* pair_ = nullptr;
+    CanMonitor* monitor_ = nullptr;
+    uint32_t monitor_ms_ = 0;
     EcuCanDecoder decoder_{nullptr, 0U};
     UdsPoller uds_;
     UdsPollState uds_reported_ = UdsPollState::Disabled;

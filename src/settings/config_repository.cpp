@@ -205,7 +205,8 @@ LoadResult migrateV6(ConfigBackend& backend, AppConfig& config) {
     std::copy(old.dash_alternate_tiles.begin(), old.dash_alternate_tiles.end(), migrated.dash_alternate_tiles.begin());
     std::copy(old.track_alternate_tiles.begin(), old.track_alternate_tiles.end(), migrated.track_alternate_tiles.begin());
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) return LoadResult::DefaultsUsed;
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) return LoadResult::DefaultsUsed;
     config = migrated;
     return backend.write(&config, sizeof(config))
         ? LoadResult::Migrated : LoadResult::MigrationWriteFailed;
@@ -338,7 +339,8 @@ LoadResult migrateV11(ConfigBackend& backend, AppConfig& config) {
     migrated->track_extra_tiles = old->track_extra_tiles;
     migrated->trend_window_s = old->trend_window_s;
     normalizeLegacyShiftRange(migrated->shift);
-    if (!migrated->validate().valid) {
+    migrated->resetTileSources();
+    if ( !migrated->validate().valid) {
         return LoadResult::DefaultsUsed;
     }
     config = *migrated;
@@ -370,7 +372,8 @@ LoadResult migrateV10(ConfigBackend& backend, AppConfig& config) {
     migrated->dash_extra_tiles = old->dash_extra_tiles;
     migrated->track_extra_tiles = old->track_extra_tiles;
     normalizeLegacyShiftRange(migrated->shift);
-    if (!migrated->validate().valid) {
+    migrated->resetTileSources();
+    if ( !migrated->validate().valid) {
         return LoadResult::DefaultsUsed;
     }
     config = *migrated;
@@ -400,7 +403,8 @@ LoadResult migrateV9(ConfigBackend& backend, AppConfig& config) {
     migrated->warning_sound_enabled = old->warning_sound_enabled;
     migrated->racechrono = old->racechrono;
     normalizeLegacyShiftRange(migrated->shift);
-    if (!migrated->validate().valid) {
+    migrated->resetTileSources();
+    if ( !migrated->validate().valid) {
         return LoadResult::DefaultsUsed;
     }
     config = *migrated;
@@ -432,7 +436,8 @@ LoadResult migrateV8(ConfigBackend& backend, AppConfig& config) {
     migrated.warning_sound_enabled = old.warning_sound_enabled;
     migrated.racechrono.enabled = false;
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) {
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) {
         return LoadResult::DefaultsUsed;
     }
     config = migrated;
@@ -459,7 +464,8 @@ LoadResult migrateV7(ConfigBackend& backend, AppConfig& config) {
     std::copy(old.dash_alternate_tiles.begin(), old.dash_alternate_tiles.end(), migrated.dash_alternate_tiles.begin());
     std::copy(old.track_alternate_tiles.begin(), old.track_alternate_tiles.end(), migrated.track_alternate_tiles.begin());
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) return LoadResult::DefaultsUsed;
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) return LoadResult::DefaultsUsed;
     config = migrated;
     return backend.write(&config, sizeof(config)) ? LoadResult::Migrated : LoadResult::MigrationWriteFailed;
 }
@@ -493,7 +499,8 @@ LoadResult migrateV5(ConfigBackend& backend, AppConfig& config) {
     migrated.dash_tiles = legacy.dash_tiles;
     migrated.track_tiles = legacy.track_tiles;
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) return LoadResult::DefaultsUsed;
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) return LoadResult::DefaultsUsed;
     config = migrated;
     return backend.write(&config, sizeof(config))
         ? LoadResult::Migrated : LoadResult::MigrationWriteFailed;
@@ -523,7 +530,8 @@ LoadResult migrateV1(ConfigBackend& backend, AppConfig& config) {
     migrateTiles(legacy.dash_tiles, migrated.dash_tiles);
     migrateTiles(legacy.track_tiles, migrated.track_tiles);
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) {
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) {
         return LoadResult::DefaultsUsed;
     }
 
@@ -553,7 +561,8 @@ LoadResult migrateV2(ConfigBackend& backend, AppConfig& config) {
     migrateTiles(legacy.dash_tiles, migrated.dash_tiles);
     migrateTiles(legacy.track_tiles, migrated.track_tiles);
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) {
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) {
         return LoadResult::DefaultsUsed;
     }
 
@@ -583,7 +592,8 @@ LoadResult migrateV3(ConfigBackend& backend, AppConfig& config) {
     migrateTiles(legacy.dash_tiles, migrated.dash_tiles);
     migrateTiles(legacy.track_tiles, migrated.track_tiles);
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) {
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) {
         return LoadResult::DefaultsUsed;
     }
 
@@ -613,7 +623,8 @@ LoadResult migrateV4(ConfigBackend& backend, AppConfig& config) {
     migrateTiles(legacy.dash_tiles, migrated.dash_tiles);
     migrateTiles(legacy.track_tiles, migrated.track_tiles);
     normalizeLegacyShiftRange(migrated.shift);
-    if (!migrated.validate().valid) {
+    migrated.resetTileSources();
+    if ( !migrated.validate().valid) {
         return LoadResult::DefaultsUsed;
     }
 
@@ -708,12 +719,13 @@ LoadResult ConfigRepository::load(AppConfig& config) {
     std::unique_ptr<AppConfig> candidate_storage(new (std::nothrow) AppConfig{});
     // Schema 13 only fills padding of schema 12 (can_ack), so both have the
     // same stored size and are told apart by their version.
-    const bool legacy = stored_size == offsetof(AppConfig, mapping);
+    const bool before14 = stored_size == offsetof(AppConfig, mapping);
+    const bool legacy = before14 || stored_size == offsetof(AppConfig, bus);
     if (!candidate_storage || (!legacy && stored_size != sizeof(AppConfig)) ||
         !backend_.read(candidate_storage.get(), stored_size) ||
-        (legacy ? (candidate_storage->schema_version != 12U &&
+        (before14 ? (candidate_storage->schema_version != 12U &&
                    candidate_storage->schema_version != 13U)
-                : candidate_storage->schema_version != AppConfig::kSchemaVersion)) {
+                : candidate_storage->schema_version != (legacy ? 14U : AppConfig::kSchemaVersion))) {
         AppConfig::setDefaults(config);
         return LoadResult::DefaultsUsed;
     }
@@ -723,6 +735,7 @@ LoadResult ConfigRepository::load(AppConfig& config) {
         // The byte was padding in schema 12: never trust its content.
         candidate.can_ack = false;
     }
+    if (legacy) candidate.resetTileSources();
     candidate.schema_version = AppConfig::kSchemaVersion;
 
     const bool normalized = normalizeLegacyShiftRange(candidate.shift);

@@ -1,4 +1,6 @@
 #include "ui.h"
+#include "ecu/can_pair.h"
+#include "logging/large_alloc.h"
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -91,6 +93,8 @@ void Ui::begin(AppConfig& config, BoardDisplay& board) {
 }
 
 void Ui::setDataContext(DataSource source, const CanProfile* profile) {
+    if (!latest_chassis_) latest_chassis_ = createLarge<VehicleState>();
+    if (!latest_ecu_) latest_ecu_ = createLarge<VehicleState>();
     active_source_ = source;
     active_profile_ = profile;
     capabilities_ = ParameterCapabilities::forSource(source, profile);
@@ -145,6 +149,7 @@ void Ui::clearSettingsWidgets() {
     destroyCustomProfilePage();
     rpm_preview_blocks_.fill(nullptr);
     settings_status_ = nullptr;
+    monitor_header_ = nullptr;
     odometer_value_ = nullptr;
     odometer_status_ = nullptr;
     odometer_field_ = nullptr;
@@ -231,11 +236,14 @@ void Ui::showSettings(SettingsCategory category) {
         category == SettingsCategory::Layouts ? "LAYOUTS" :
         category == SettingsCategory::Odometer ? "ODOMETER & TRIP" :
         category == SettingsCategory::Logging ? "LOGGING" :
+        category == SettingsCategory::Sources ? "CAN SOURCES" :
+        category == SettingsCategory::Monitor ? "CAN MONITOR" :
         category == SettingsCategory::CanMapping ? "CAN RX IDs" :
         category == SettingsCategory::CustomProfile ? "CUSTOM CAN PROFILE" : "SYSTEM");
     if (category != SettingsCategory::Home) {
         // CUSTOM PROFILE returns to DATA & CAN; an unsaved draft is dropped.
-        settings_back_ = category == SettingsCategory::CustomProfile || category == SettingsCategory::CanMapping
+        settings_back_ = category == SettingsCategory::CustomProfile || category == SettingsCategory::CanMapping ||
+            category == SettingsCategory::Sources || category == SettingsCategory::Monitor
             ? makeButton(settings_, "< BACK", 20, 18, 120, 38, settingsCategoryEvent,
                          reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::DataCan)))
             : makeButton(settings_, "< BACK", 20, 18, 120, 38,
@@ -246,6 +254,8 @@ void Ui::showSettings(SettingsCategory category) {
     if (category == SettingsCategory::Display) createDisplaySettings(panel);
     if (category == SettingsCategory::DataCan) createDataCanSettings(panel);
     if (category == SettingsCategory::CanMapping) createCanMapping(panel);
+    if (category == SettingsCategory::Sources) createSources(panel);
+    if (category == SettingsCategory::Monitor) createMonitor(panel);
     if (category == SettingsCategory::RaceChrono)
         createRaceChronoSettings(panel);
     if (category == SettingsCategory::ShiftLight) createShiftSettings(panel);
@@ -337,46 +347,15 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
                         LV_EVENT_VALUE_CHANGED,
                         reinterpret_cast<void*>(SourceChanged));
 
-    makeLabel(panel, "PROFILE", 208, 26, &lv_font_montserrat_12,
-              UiTheme::muted());
-    profile_dropdown_ = lv_dropdown_create(panel);
-    lv_obj_set_pos(profile_dropdown_, 208, 48);
-    lv_obj_set_size(profile_dropdown_, 160, 44);
-    char profile_options[1024] = "none";
-    uint16_t selected_profile = 0U;
-    std::size_t used = std::strlen(profile_options);
-    for (std::size_t index = 0U; index < CanProfileRegistry::count(); ++index) {
-        const CanProfile* profile = CanProfileRegistry::at(index);
-        if (profile == nullptr) continue;
-        const int written = std::snprintf(
-            profile_options + used, sizeof(profile_options) - used,
-            "\n%s", profile->name);
-        if (written < 0 || static_cast<std::size_t>(written) >=
-                               sizeof(profile_options) - used) {
-            break;
-        }
-        used += static_cast<std::size_t>(written);
-        if (std::strcmp(settings.can.profile_id.data(), profile->id) == 0) {
-            selected_profile = static_cast<uint16_t>(index + 1U);
-        }
-    }
-    lv_dropdown_set_options(profile_dropdown_, profile_options);
-    lv_dropdown_set_selected(profile_dropdown_, selected_profile);
-    lv_obj_add_event_cb(profile_dropdown_, settingsEvent,
-                        LV_EVENT_VALUE_CHANGED,
-                        reinterpret_cast<void*>(ProfileChanged));
-
-    const CanProfile* selected = selected_profile == 0U
-        ? nullptr : CanProfileRegistry::at(selected_profile - 1U);
-    char recommendation[64] = "Recommended: select a profile";
-    if (selected != nullptr) {
-        std::snprintf(recommendation, sizeof(recommendation),
-                      selected->uds ? "OBD TX (experimental) %u kbit/s" : "Recommended: %u kbit/s",
-                      static_cast<unsigned>(selected->default_bitrate / 1000U));
-    }
-    profile_recommendation_ = makeLabel(
-        panel, recommendation, 208, 100,
-        &lv_font_montserrat_12, UiTheme::muted());
+    makeLabel(panel, "CHASSIS / ECU", 208, 26, &lv_font_montserrat_12, UiTheme::muted());
+    makeButton(panel,"SOURCES",208,48,160,44,settingsCategoryEvent,
+               reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Sources)));
+    const auto* ecu = CanProfileRegistry::find(settings.can.profile_id.data());
+    const auto* chassis = CanProfileRegistry::find(settings.bus.chassis.data());
+    char summary[112];
+    std::snprintf(summary,sizeof(summary),"%s  /  %s%s",chassis ? chassis->name : "OFF",
+                  ecu ? ecu->name : "OFF",ecu && ecu->uds ? "  TX" : "");
+    makeLabel(panel,summary,120,105,&lv_font_montserrat_12,UiTheme::muted());
 
     makeLabel(panel, "BITRATE", 392, 26, &lv_font_montserrat_12,
               UiTheme::muted());
@@ -415,12 +394,14 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
               100, 140, &lv_font_montserrat_12, UiTheme::muted());
     settings_status_ = makeLabel(panel, "", 24, 184,
                                  &lv_font_montserrat_14, UiTheme::muted());
-    makeButton(panel, "CAN RX IDs", 268, 246, 226, 56, settingsCategoryEvent,
+    makeButton(panel, "MONITOR", 205, 264, 164, 52, settingsCategoryEvent,
+               reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Monitor)));
+    makeButton(panel, "CAN RX IDs", 382, 264, 164, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CanMapping)));
-    makeButton(panel, "CUSTOM PROFILE", 512, 246, 226, 56, settingsCategoryEvent,
+    makeButton(panel, "CUSTOM PROFILE", 559, 264, 180, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CustomProfile)));
     lv_obj_t* racechrono = makeButton(
-        panel, "RACECHRONO", 24, 246, 226, 56, settingsCategoryEvent,
+        panel, "RACECHRONO", 24, 264, 168, 52, settingsCategoryEvent,
         reinterpret_cast<void*>(static_cast<intptr_t>(
             SettingsCategory::RaceChrono)));
     lv_obj_set_style_bg_color(racechrono, UiTheme::panel(), 0);
@@ -428,6 +409,131 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     lv_obj_set_style_border_width(racechrono, 1, 0);
 }
 
+
+void Ui::createSources(lv_obj_t* panel) {
+    const auto& c=settingsConfig();
+    auto dropdown=[panel](const char* title,int x,int y,const char* options,int selected,intptr_t code) {
+        makeLabel(panel,title,x,y,&lv_font_montserrat_12,UiTheme::muted());
+        auto* d=lv_dropdown_create(panel);
+        lv_obj_set_pos(d,x,y+20); lv_obj_set_size(d,346,48);
+        lv_dropdown_set_options(d,options); lv_dropdown_set_selected(d,selected);
+        lv_obj_add_event_cb(d,sourceEvent,LV_EVENT_VALUE_CHANGED,reinterpret_cast<void*>(code));
+        return d;
+    };
+    dropdown("CONNECTION",24,14,"Single (legacy)\nDirect PT-CAN\nDirect ECU CAN\nOBD / Diagnostics (TX)\nCustom CAN",c.bus.mode,1);
+    dropdown("DATA PRIORITY",394,14,"Automatic\nChassis first\nECU first",c.bus.priority,2);
+    for (int side=0;side<2;++side) {
+        char options[1024]="OFF";
+        int pos=0, selected=0;
+        for (size_t i=0;i<CanProfileRegistry::count();++i) {
+            const auto* p=CanProfileRegistry::at(i);
+            if (side ? !allowedEcu(p,c.bus.mode) : !chassisProfile(p)) continue;
+            const size_t used=std::strlen(options);
+            std::snprintf(options+used,sizeof(options)-used,"\n%s%s",p->uds?"TX ":"",p->name);
+            ++pos;
+            if (!std::strcmp(p->id,side?c.can.profile_id.data():c.bus.chassis.data())) selected=pos;
+        }
+        auto* d=dropdown(side?"ENGINE ECU":"CHASSIS",side?394:24,104,options,selected,3+side);
+        if (!side && c.bus.mode!=1 && c.bus.mode!=4) lv_obj_add_state(d,LV_STATE_DISABLED);
+    }
+    const auto* b=CanProfileRegistry::find(c.can.profile_id.data());
+    const char* error=busError(c);
+    const char* help=error ? error : c.bus.mode==3 || (b && b->uds) ?
+        "OBD sends active diagnostic requests. Use only with a compatible ECU." :
+        b && b->default_bitrate!=c.can.bitrate ?
+        "Set the ECU transmitter to the same bitrate as this bus." :
+        "One physical CAN bus. Never bridge separate vehicle networks.";
+    makeLabel(panel,help,24,201,&lv_font_montserrat_14,error?UiTheme::yellow():UiTheme::text());
+    makeButton(panel,"ECU RX IDs",24,254,220,52,settingsCategoryEvent,
+               reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CanMapping)));
+    makeButton(panel,"MONITOR",270,254,220,52,settingsCategoryEvent,
+               reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Monitor)));
+    makeButton(panel,"RESET SOURCES",516,254,220,52,sourceEvent,reinterpret_cast<void*>(5));
+}
+
+void Ui::sourceEvent(lv_event_t* e) {
+    auto* ui=instance_;
+    if (!ui) return;
+    auto code=reinterpret_cast<intptr_t>(lv_event_get_user_data(e));
+    if (code>=6) {
+        if (code==6) { ui->monitor_channels_=!ui->monitor_channels_; ui->monitor_page_=0; }
+        if (code==7 && ui->monitor_page_) --ui->monitor_page_;
+        if (code==8) ++ui->monitor_page_;
+        ui->showSettings(SettingsCategory::Monitor);
+        return;
+    }
+    auto* c=ui->draftCandidate(ui->settings_draft_);
+    if (!c) return;
+    int pos=code==5 ? 1 : lv_dropdown_get_selected(lv_event_get_target(e));
+    if (code==1 || code==5) {
+        c->bus.mode=pos;
+        std::strcpy(c->bus.chassis.data(),"none");
+        std::strcpy(c->can.profile_id.data(),"none");
+        c->mapping={}; c->can_ack=false;
+        if (pos==1 || pos==3) c->can.bitrate=500000;
+        if (code==5) c->bus.priority=0;
+    } else if (code==2) c->bus.priority=pos;
+    else {
+        const CanProfile* p=nullptr;
+        for (size_t i=0;pos && i<CanProfileRegistry::count();++i) {
+            auto* next=CanProfileRegistry::at(i);
+            if (code==3 ? chassisProfile(next) : allowedEcu(next,c->bus.mode))
+                if (--pos==0) p=next;
+        }
+        auto& id=code==3 ? c->bus.chassis : c->can.profile_id;
+        id.fill(0); std::strncpy(id.data(),p?p->id:"none",id.size()-1);
+        if (code==4) { c->mapping={}; ui->mapping_index_=0; }
+        if (std::strcmp(c->bus.chassis.data(),"none")) c->can.bitrate=500000;
+        else if (p) c->can.bitrate=p->default_bitrate;
+    }
+    if (ui->stageSettings(*c,true)) ui->showSettings(SettingsCategory::Sources);
+}
+
+void Ui::createMonitor(lv_obj_t* panel) {
+    monitor_header_=makeLabel(panel,"Reading saved CAN configuration...",22,10,&lv_font_montserrat_14,UiTheme::text());
+    for (unsigned i=0;i<7;++i)
+        monitor_rows_[i]=makeLabel(panel,"",24,44+30*i,&lv_font_montserrat_16,UiTheme::muted());
+    makeButton(panel,"<",24,270,120,52,sourceEvent,reinterpret_cast<void*>(7));
+    makeButton(panel,monitor_channels_?"FRAMES":"CHANNELS",166,270,266,52,sourceEvent,reinterpret_cast<void*>(6));
+    makeButton(panel,">",454,270,120,52,sourceEvent,reinterpret_cast<void*>(8));
+    makeLabel(panel,"Saved setup",603,286,&lv_font_montserrat_14,UiTheme::muted());
+}
+
+void Ui::updateMonitor(const CompositeTelemetryView& v,const CanMonitor& m,uint32_t now) {
+    uint8_t ids[parameterCount()]{};
+    unsigned n=0,a=0,b=0;
+    for (size_t i=0;i<parameterCount();++i) {
+        bool ca=v.chassis() && v.chassis()->get(ParameterId(i)).valid;
+        bool cb=v.ecu() && v.ecu()->get(ParameterId(i)).valid;
+        a+=ca; b+=cb;
+        if (ca || cb) ids[n++]=i;
+    }
+    unsigned count=monitor_channels_?n:m.used;
+    if (monitor_page_*7>=count) monitor_page_=0;
+    char line[150];
+    std::snprintf(line,sizeof(line),"Chassis %u active   |   ECU %u active   |   RX %lu   |   Extra %lu   |   %u/%u",
+        a,b,(unsigned long)m.total,(unsigned long)m.overflow,monitor_page_+1,count?(count+6)/7:1);
+    lv_label_set_text(monitor_header_,line);
+    for (unsigned j=0;j<7;++j) {
+        unsigned i=7*monitor_page_+j;
+        line[0]=0;
+        if (i<count && monitor_channels_) {
+            auto id=ParameterId(ids[i]);
+            const auto& ca=v.get(id,1); const auto& cb=v.get(id,2);
+            char x[24]="--",y[24]="--";
+            if (ca.valid) std::snprintf(x,sizeof(x),"%.2f",double(ca.value));
+            if (cb.valid) std::snprintf(y,sizeof(y),"%.2f",double(cb.value));
+            std::snprintf(line,sizeof(line),"%s     Chassis %s    ECU %s",parameterDescriptor(id).name,x,y);
+        } else if (i<count) {
+            const auto& r=m.rows[i];
+            const char* tags[]={"Unmatched","Chassis","ECU","OBD"};
+            std::snprintf(line,sizeof(line),"0x%lX %s    DLC %u    %lu Hz    RX %lu    %s%s",
+                (unsigned long)r.id,r.ext?"EXT":"STD",unsigned(r.dlc),(unsigned long)r.hz(now),
+                (unsigned long)r.count,tags[r.match],now-r.last>2000?"  stale":"");
+        } else if (!count && !j) std::strcpy(line,"No live data. Save settings and check the CAN connection.");
+        lv_label_set_text(monitor_rows_[j],line);
+    }
+}
 
 void Ui::createCanMapping(lv_obj_t* panel) {
     const auto& cfg = settingsConfig();
@@ -635,6 +741,11 @@ void Ui::update(const CompositeTelemetryView& state,
                 const UiRuntimeStatus& status, const AppConfig& config,
                 TileWarningEngine& warnings) {
     latest_state_ = state.engineState();
+    if (latest_chassis_ && state.chassis()) *latest_chassis_ = *state.chassis();
+    if (latest_ecu_ && state.ecu()) *latest_ecu_ = *state.ecu();
+    if (monitor_header_ && status.monitor &&
+        update_policy_.shouldUpdateSettingsStatus(diagnostics.uptime_ms))
+        updateMonitor(state,*status.monitor,diagnostics.uptime_ms);
     latest_racechrono_ = state.raceChronoState();
     latest_ui_status_ = status;
     latest_state_ms_ = diagnostics.uptime_ms;
@@ -783,7 +894,7 @@ void Ui::prepareDataPage(Page page) {
     }
     const PageId id = page == Page::Dash ? PageId::Dash : PageId::Track;
     const auto configs = activeTiles(*config_, id);
-    const CompositeTelemetryView state(latest_state_, latest_racechrono_, odometer_);
+    const CompositeTelemetryView state(latest_state_, latest_racechrono_, odometer_,latest_chassis_,latest_ecu_);
     auto refresh = [&](auto& views, const auto& highlights, const auto& lost) {
         for (std::size_t i=0; i<configs.size(); ++i)
             views[i].update(configs[i], config_->units, state,
@@ -952,6 +1063,10 @@ bool Ui::stageSettings(AppConfig& candidate, bool reconfigure_runtime) {
 }
 
 bool Ui::queueSettingsOnExit() {
+    if (const char* error = busError(settings_draft_)) {
+        showCommitFeedback(error);
+        return false;
+    }
     if (!config_ || !commit_model_.queueOnExit(settings_draft_)) return false;
     showCommitFeedback("SAVING");
     return true;
@@ -1214,30 +1329,6 @@ void Ui::settingsEvent(lv_event_t* event) {
         instance_->stageSettings(candidate, true);
         return;
     }
-    if (action == ProfileChanged) {
-        const uint16_t selected = lv_dropdown_get_selected(
-            instance_->profile_dropdown_);
-        candidate.mapping = {};
-        instance_->mapping_index_ = 0;
-        candidate.can.profile_id.fill('\0');
-        const CanProfile* profile = selected == 0U
-            ? nullptr : CanProfileRegistry::at(selected - 1U);
-        const char* id = profile == nullptr ? "none" : profile->id;
-        std::strncpy(candidate.can.profile_id.data(), id,
-                     candidate.can.profile_id.size() - 1U);
-        if (instance_->profile_recommendation_ != nullptr) {
-            char recommendation[48] = "Recommended: select a profile";
-            if (profile != nullptr) {
-                std::snprintf(
-                    recommendation, sizeof(recommendation),
-                    profile->uds ? "OBD TX (experimental) %u kbit/s" : "Recommended: %u kbit/s",
-                    static_cast<unsigned>(profile->default_bitrate / 1000U));
-            }
-            lv_label_set_text(instance_->profile_recommendation_, recommendation);
-        }
-        instance_->stageSettings(candidate, true);
-        return;
-    }
     if (action == BitrateChanged) {
         constexpr uint32_t bitrates[] = {125000U, 250000U, 500000U, 1000000U};
         candidate.can.bitrate = bitrates[lv_dropdown_get_selected(
@@ -1457,7 +1548,7 @@ void Ui::updateStatusBand(PageId page, const CompositeTelemetryView& state,
         const TileConfig& tile = tiles[i];
         if (!tile.visible || !tile.temperature_bar.enabled ||
             parameterDescriptor(tile.parameter).native_unit != NativeUnit::Celsius) continue;
-        const SignalValue& signal = state.get(tile.parameter);
+        const SignalValue& signal = state.get(tile.parameter,tile.can_source);
         if (!signal.valid || signal.value >= tile.temperature_bar.ready_native) continue;
         const PresentedValue ready = UnitPresenter::present(tile.parameter, tile.temperature_bar.ready_native, config.units);
         std::snprintf(title, sizeof(title), "ENGINE WARMING UP");

@@ -74,6 +74,10 @@ bool App::begin() {
 
     const uint32_t now = millis();
     loadCustomProfile();
+    pair_ = createLarge<CanPair>();
+    monitor_ = createLarge<CanMonitor>();
+    if (!pair_ || !monitor_) return false;
+    telemetry_.attach(pair_);
     applyRuntimeConfig(now);
     racechrono_runtime_.service(now);
 
@@ -135,10 +139,12 @@ void App::loop() {
         if (uds_.accept(frame, now)) {
             const uint8_t* data = nullptr;
             std::size_t length = 0U;
-            if (uds_.takeData(data, length)) telemetry_.acceptPayload(data, length, now);
+            const bool decoded = uds_.takeData(data, length) && telemetry_.acceptPayload(data, length, now);
+            monitor_->observe(frame, decoded ? 2 : 3, now);
             continue;
         }
         telemetry_.accept(frame, now);
+        monitor_->observe(frame, telemetry_.lastMatch(), now);
     }
     uds_.service(now);
     if (uds_.status().state != uds_reported_) {
@@ -152,6 +158,12 @@ void App::loop() {
     }
     racechrono_runtime_.service(now);
     telemetry_.update(now);
+    if (now - monitor_ms_ >= 500U) {
+        monitor_ms_ = now;
+#if defined(DIY_DASH_WIFI)
+        if (configActive()) portal_->setMonitor(*monitor_, *pair_, now);
+#endif
+    }
     serviceOdometer(now);
     serviceLogging(now);
 
@@ -198,6 +210,7 @@ void App::serviceConfigCommit(uint32_t now_ms) {
     const auto previous_profile = config_.can.profile_id;
     const uint32_t previous_bitrate = config_.can.bitrate;
     const uint32_t previous_timeout = config_.can.timeout_ms;
+    const auto previous_bus = config_.bus;
     const auto previous_mapping = config_.mapping;
     const bool previous_ack = config_.can_ack;
     const bool reconfigure = commit->reconfigure_runtime;
@@ -210,6 +223,7 @@ void App::serviceConfigCommit(uint32_t now_ms) {
         const bool configure_engine =
             previous_source != config_.data_source ||
             previous_profile != config_.can.profile_id ||
+            std::memcmp(&previous_bus, &config_.bus, sizeof(previous_bus)) != 0 ||
             previous_bitrate != config_.can.bitrate ||
             previous_timeout != config_.can.timeout_ms ||
             previous_ack != config_.can_ack ||
@@ -224,7 +238,7 @@ void App::serviceConfigCommit(uint32_t now_ms) {
 
 CompositeTelemetryView App::telemetryView() const {
     return CompositeTelemetryView(telemetry_.state(),
-                                  racechrono_runtime_.telemetry(), &odometer_);
+                                  racechrono_runtime_.telemetry(), &odometer_, &pair_->chassis, &pair_->ecu);
 }
 
 void App::beginOdometer(uint32_t now_ms) {
@@ -316,7 +330,9 @@ void App::loadCustomProfile() {
 bool App::applyCustomProfile(const CustomCanProfile& profile, uint32_t now_ms) {
     if (custom_profile_ == nullptr || !validateCustomProfile(profile, nullptr, 0U)) return false;
     CustomProfileRuntime* next = createLarge<CustomProfileRuntime>();
-    if (next == nullptr || !next->build(profile) || !NvsCustomProfileStore{}.save(profile)) {
+    if (next == nullptr || !next->build(profile) ||
+        (!std::strcmp(config_.can.profile_id.data(),"custom") && busError(config_, &next->profile())) ||
+        !NvsCustomProfileStore{}.save(profile)) {
         destroyLarge(next);
         return false;
     }
@@ -496,14 +512,17 @@ void App::applyRuntimeConfig(uint32_t now_ms, bool configure_engine) {
     if (!configure_engine) return;
     uds_.select(nullptr, nullptr, now_ms);
     can_.stop();
-    const CanProfile* selected = CanProfileRegistry::find(config_.can.profile_id.data());
+    const char* error = pair_->configure(config_);
+    if (error) Serial.printf("[CAN] %s\n", error);
+    monitor_->used = monitor_->total = monitor_->overflow = 0;
+    const CanProfile* selected = pair_->profile();
     // Diagnostic polling profiles must transmit (normal mode, TX queue).
     const UdsPollSpec* uds = selected != nullptr ? selected->uds : nullptr;
     telemetry_.selectProfile(selected, now_ms);
-    telemetry_.setMapping(config_.mapping);
+    // The pair applies the ECU offset independently of chassis addresses.
     telemetry_.setCanTimeout(config_.can.timeout_ms);
     telemetry_.selectSource(config_.data_source, now_ms);
-    const bool can_ready = config_.data_source == DataSource::Can
+    const bool can_ready = !error && config_.data_source == DataSource::Can
                                ? can_.begin(config_.can.bitrate, config_.can_ack,
                                             uds != nullptr)
                                : false;
@@ -521,6 +540,7 @@ void App::applyRuntimeConfig(uint32_t now_ms, bool configure_engine) {
 
 UiRuntimeStatus App::runtimeStatus(uint32_t now_ms) const {
     UiRuntimeStatus status;
+    status.monitor = monitor_;
     status.can_status = telemetry_.canStatus();
     status.demo_active = telemetry_.demoActive();
     status.can_bitrate = config_.can.bitrate;

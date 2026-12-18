@@ -69,6 +69,7 @@ void validateUnits(UnitSettings& units) {
 template <std::size_t Count>
 void validateTiles(std::array<TileConfig, Count>& tiles) {
     for (TileConfig& config : tiles) {
+        if (config.can_source > 2) config.can_source = 0;
         if (!validParameter(config.parameter)) {
             config.parameter = ParameterId::Rpm;
         }
@@ -245,6 +246,7 @@ ValidationResult AppConfig::validate() {
         shift.red_rpm >= shift.start_rpm + kShiftRpmStep &&
         shift.flash_rpm >= shift.red_rpm + kShiftRpmStep &&
         shift.flash_rpm <= shift.max_rpm;
-    result.valid = result.shift_order_valid;
+    bus.chassis.back() = '\0';
+    result.valid = result.shift_order_valid && bus.mode <= 4 && bus.priority <= 2;
     return result;
 }

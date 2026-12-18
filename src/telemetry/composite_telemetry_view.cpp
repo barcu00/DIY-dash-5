@@ -5,10 +5,16 @@
 
 CompositeTelemetryView::CompositeTelemetryView(
     const VehicleState& engine, const RaceChronoTelemetry& racechrono,
-    const OdometerModel* odometer)
-    : engine_(engine), racechrono_(racechrono), odometer_(odometer) {}
+    const OdometerModel* odometer, const VehicleState* chassis, const VehicleState* ecu)
+    : engine_(engine), racechrono_(racechrono), odometer_(odometer), chassis_(chassis), ecu_(ecu) {}
 
-const SignalValue& CompositeTelemetryView::get(ParameterId id) const {
+const SignalValue& CompositeTelemetryView::get(ParameterId id, uint8_t source) const {
+    if (source && !isOdometerParameter(id) && !isRaceChronoParameter(id) &&
+        engine_.source() != DataSource::Demo) {
+        static const SignalValue missing{};
+        auto* selected = source == 1 ? chassis_ : ecu_;
+        return selected && engine_.source() == DataSource::Can ? selected->get(id) : missing;
+    }
     if (isOdometerParameter(id) && odometer_ != nullptr) {
         return odometer_->get(id);
     }

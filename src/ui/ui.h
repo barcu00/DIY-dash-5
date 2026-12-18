@@ -7,6 +7,7 @@
 #include "alarms/tile_warning_engine.h"
 #include "board/board_display.h"
 #include "can/can_status.h"
+#include "ecu/can_monitor.h"
 #include "ecu/parameter_capabilities.h"
 #include "odometer/odometer_model.h"
 #include "logging/data_logger.h"
@@ -27,6 +28,7 @@
 #include "ui/racechrono_settings_model.h"
 #include "racechrono/racechrono_session.h"
 struct UiRuntimeStatus {
+    const CanMonitor* monitor = nullptr;
     CanStatus can_status = CanStatus::Waiting;
     bool demo_active = false;
     uint32_t can_bitrate = 0U;
@@ -213,6 +215,8 @@ private:
                           const UiRuntimeStatus& status, const AppConfig& config,
                           TileWarningEngine& warnings);
     UiUpdatePolicy update_policy_{};
+    VehicleState* latest_chassis_ = nullptr;
+    VehicleState* latest_ecu_ = nullptr;
     VehicleState latest_state_{};
     RaceChronoTelemetry latest_racechrono_{};
     UiRuntimeStatus latest_ui_status_{};
@@ -263,6 +267,14 @@ private:
     lv_obj_t* brightness_value_ = nullptr;
     lv_obj_t* trend_window_dropdown_ = nullptr;
     lv_obj_t* source_dropdown_ = nullptr;
+    void createSources(lv_obj_t* panel);
+    void createMonitor(lv_obj_t* panel);
+    void updateMonitor(const CompositeTelemetryView&, const CanMonitor&, uint32_t);
+    static void sourceEvent(lv_event_t*);
+    unsigned monitor_page_ = 0;
+    bool monitor_channels_ = false;
+    lv_obj_t* monitor_rows_[7]{};
+    lv_obj_t* monitor_header_ = nullptr;
     lv_obj_t* profile_dropdown_ = nullptr;
     lv_obj_t* profile_recommendation_ = nullptr;
     lv_obj_t* bitrate_dropdown_ = nullptr;
@@ -353,6 +365,7 @@ private:
     bool warning_test_requested_=false;
     lv_obj_t* warning_test_screen_=nullptr;
     lv_obj_t* editor_parameter_value_ = nullptr;
+    lv_obj_t* editor_source_ = nullptr;
     lv_obj_t* editor_visible_ = nullptr;
     lv_obj_t* editor_decimals_label_ = nullptr;
     lv_obj_t* editor_decimals_ = nullptr;

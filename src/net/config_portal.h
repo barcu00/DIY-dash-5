@@ -8,6 +8,8 @@
 #include <freertos/semphr.h>
 
 #include "net/config_json.h"
+#include "ecu/can_pair.h"
+#include "ecu/can_monitor.h"
 
 #include "ecu/custom_profile.h"
 #include "logging/log_settings.h"
@@ -31,6 +33,7 @@ public:
 
     bool start();
     void stop();
+    void setMonitor(const CanMonitor& m, const CanPair& pair, uint32_t now);
     bool active() const { return server_ != nullptr; }
     unsigned clients() const;
     const Info& info() const { return info_; }
@@ -53,6 +56,10 @@ private:
     void writeSnapshot(JsonDocument& document);
     static ConfigPortal* self(httpd_req_t* request);
     static esp_err_t handleIndex(httpd_req_t* request);
+    CanMonitor monitor_{};
+    uint8_t active_[parameterCount()]{};
+    uint32_t monitor_time_ = 0;
+    static esp_err_t handleMonitor(httpd_req_t* request);
     static esp_err_t handleStatus(httpd_req_t* request);
     static esp_err_t handleCatalog(httpd_req_t* request);
     static esp_err_t handleConfigGet(httpd_req_t* request);

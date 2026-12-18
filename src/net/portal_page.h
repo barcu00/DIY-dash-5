@@ -145,18 +145,30 @@ function engineChoice(box){
    el('div',{className:'card'+(C.source==='demo'?' on':''),on:['click',()=>{C.source='demo';changed();render()}]},el('b',{},'Demo data'),el('span',{className:'muted small'},'Moving test values. Good for trying the screens.')),
    el('div',{className:'card'+(C.source==='can'?' on':''),on:['click',()=>{C.source='can';changed();render()}]},el('b',{},'My car / ECU (CAN)'),el('span',{className:'muted small'},'Live values from the engine computer over CAN.'))));
  if(C.source!=='can')return;
+ const c=C.can, chassis=K.profiles.filter(x=>x.chassis), both=c.mode===1||c.mode===4;
+ const modes=[[1,'Direct PT-CAN'],[2,'Direct ECU CAN'],[3,'OBD / Diagnostics (TX)'],[4,'Custom CAN']];
+ if(!c.mode)modes.unshift([0,'Single (legacy)']);
+ const clear=()=>{c.profile='none';c.offset=0;c.rules=[]};
+ const allow=p=>!c.mode||(c.mode===3?p.transmits:c.mode===4?p.id==='custom':!p.chassis&&!p.transmits&&p.id!=='custom');
+ box.append(el('div',{className:'grid'},
+ field('Connection',sel(c,'mode',modes,()=>{clear();c.chassis='none';c.bitrate=500000;c.ack=false;render()})),
+ both?field('Chassis',sel(c,'chassis',[['none','OFF'],...chassis.map(p=>[p.id,p.name])],()=>{if(c.chassis!=='none')c.bitrate=500000;render()})):null,
+ field('Data priority',sel(c,'priority',[[0,'Automatic'],[1,'Chassis first'],[2,'ECU first']]))),
+ el('p',{className:'note'},'One physical CAN bus. Never bridge separate networks. Save changes to update the live monitor.'),
+ el('button',{on:['click',()=>{clear();changed();render()}]},'Engine ECU OFF'));
  const choose=p=>{if(p.transmits&&C.can.profile!==p.id&&!confirm('This experimental profile actively sends diagnostic requests to the ECU. Use it only with the correct vehicle. Continue?'))return;
-  if(C.can.profile!==p.id){C.can.offset=0;C.can.rules=[]}C.can.profile=p.id;C.can.bitrate=p.bitrate;changed();render()};
- const cards=K.profiles.map(p=>el('div',{className:'card'+(C.can.profile===p.id?' on':''),on:['click',()=>choose(p)]},
+  if(C.can.profile!==p.id){C.can.offset=0;C.can.rules=[]}C.can.profile=p.id;C.can.bitrate=c.chassis==='none'?p.bitrate:500000;changed();render()};
+ const cards=K.profiles.filter(allow).map(p=>el('div',{className:'card'+(C.can.profile===p.id?' on':''),on:['click',()=>choose(p)]},
   el('b',{},p.name),el('span',{className:'muted small'},p.bitrate/1000+' kbit/s'+(p.id==='custom'?' - your own definition':'')),
   p.verification==='experimental'?el('span',{className:'badge warn'},'EXPERIMENTAL'):null,
   p.transmits?el('span',{className:'badge active'},'ACTIVE ECU POLLING'):null,
   p.note?el('span',{className:'muted small'},p.note):null));
  const selected=K.profiles.find(p=>p.id===C.can.profile);
- box.append(el('h3',{},'Which ECU do you have?'),el('div',{className:'cards'},...cards),
+ if(selected&&selected.bitrate!==c.bitrate)box.append(el('p',{className:'note warn'},'Configure the transmitter for '+c.bitrate/1000+' kbit/s. Its default differs.'));
+ box.append(el('h3',{},'Engine ECU'),el('div',{className:'cards'},...cards),
   el('p',{className:'note'+(selected&&selected.transmits?' warn':'')},selected&&selected.transmits?
    'This profile transmits diagnostic requests through the OBD/CAN connection. It is not listen-only.':
-   'The CAN bus speed is set to match the ECU. The ECU must send its CAN data stream (see its manual).'));
+   'Passive reception. Both sources must use the selected bitrate.'));
 }
 function canMapping(v){
  const c=C.can,p=K.profiles.find(x=>x.id===c.profile);
@@ -171,7 +183,7 @@ function canMapping(v){
  if(p.base>=0)grid.append(field('Base ID (HEX)',input(hex(p.base+c.offset),n=>c.offset=n-p.base),'Original '+hex(p.base)));
  box.append(el('h3',{},'Receive IDs'),grid,el('p',{},'Fixed IDs ignore the offset. Up to 16 overrides.'),
  el('button',{on:['click',()=>{c.offset=0;c.rules=[];update()}]},'Restore original IDs'));
- const rows=el('div',{className:'grid'}),used=new Set();
+ const rows=el('div',{className:'grid'}),used=new Set((K.profiles.find(x=>x.id===c.chassis)?.frames||[]).map(id=>'false-'+id));
  for(const source of new Set(p.frames)){
   const ext=source>=2147483648,id=source&0x1fffffff,r=c.rules.find(x=>x.source===source),n=r?r.target:id+c.offset;
   const disabled=r&&n===off,key=ext+'-'+n;
@@ -185,8 +197,32 @@ function canMapping(v){
  }
  box.append(rows);v.append(box)
 }
+function monitorView(v){
+ const details=el('details'),head=el('summary',{},'CAN monitor · saved configuration'),out=el('div');
+ details.append(head,out);v.append(el('section',{},details));
+ let busy=false;
+ async function refresh(){
+  if(!details.open||!details.isConnected||busy)return;
+  busy=true;
+  try{
+   const m=await api('/api/can'),list=el('div');
+   const active=bit=>m.active.flatMap((mask,i)=>mask&bit?[pname(i)]:[]);
+   for(const [bit,label] of [[1,'Chassis'],[2,'ECU']]){
+    const names=active(bit);list.append(el('p',{},el('b',{},label+' · '+names.length+' active '),names.join(', ')||'No live channels'))
+   }
+   list.append(el('p',{},'Received '+m.total+' · Untracked '+m.overflow));
+   const table=el('table',{},el('tr',{},...['ID','DLC','Hz','RX','Match','Age ms'].map(x=>el('th',{},x))));
+   for(const [id,ext,dlc,count,hz,tag,age] of m.rows)
+    table.append(el('tr',{},...['0x'+id.toString(16).toUpperCase()+(ext?' EXT':''),dlc,hz,count,['—','Chassis','ECU','OBD'][tag],age].map(x=>el('td',{},String(x)))));
+   list.append(table);out.replaceChildren(list)
+  }catch(e){out.textContent=e.message}
+  finally{busy=false;if(details.open&&details.isConnected)setTimeout(refresh,1000)}
+ }
+ details.ontoggle=()=>{if(details.open)refresh()}
+}
 function viewEngine(v){
  const box=el('section');v.append(box);engineChoice(box);
+ if(C.source==='can')monitorView(v);
  v.append(el('section',{},el('h3',{},'RaceChrono'),chk(C,'racechrono','Receive GPS and lap times from the RaceChrono phone app (Bluetooth)'),
   el('p',{className:'small muted'},'Lap time, delta and GPS speed tiles need this.')));
  if(!adv)return;
@@ -237,9 +273,15 @@ function viewScreens(v){
   tile?tileEditor(tile,ui.slot):null);
 }
 function tileEditor(t,slot){const p=K.parameters[t.p]||{};const box=el('section',{id:'tile-editor'},el('h2',{},'Tile '+(slot+1)+': '+pname(t.p)));
- const what=sel(t,'p',paramOptions(),render);what.className='param';
+ const what=sel(t,'p',paramOptions(),()=>{t.src=0;render()});what.className='param';
  box.append(el('div',{className:'grid'},field('Shows',what,p.name),
   field('Visible',chk(t,'v','Show this tile',render)),adv?field('Decimals',sel(t,'d',[[0,'0'],[1,'1'],[2,'2'],[3,'3']])):null));
+ if(C.source==='can'&&p.id<101){
+  const options=[[0,'Auto']];
+  for(const [id,key,label] of [[1,C.can.chassis,'Chassis'],[2,C.can.profile,'ECU']])
+   if(t.src===id||K.profiles.find(x=>x.id===key)?.channels.includes(t.p))options.push([id,label]);
+  if(options.length>1)box.append(field('CAN source',sel(t,'src',options),'Pinned channels show no data if their source goes offline.'))
+ }
  if(p.source==='N/A')box.append(el('p',{className:'note warn'},'Your current data source does not provide this value: the tile shows ---.'));
  if(p.flag){box.append(field('Color when active',sel(t,'flag',[[0,'Yellow'],[1,'Green'],[2,'Red']])));return box}
  const w=t.w;const preset=PRESETS[p.short];

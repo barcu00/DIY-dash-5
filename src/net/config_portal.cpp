@@ -232,6 +232,7 @@ bool ConfigPortal::start() {
     }
     const httpd_uri_t routes[] = {
         {"/", HTTP_GET, handleIndex, this},
+        {"/api/can", HTTP_GET, handleMonitor, this},
         {"/api/status", HTTP_GET, handleStatus, this},
         {"/api/catalog", HTTP_GET, handleCatalog, this},
         {"/api/config", HTTP_GET, handleConfigGet, this},
@@ -321,6 +322,13 @@ esp_err_t ConfigPortal::applyDocument(httpd_req_t* request, JsonDocument& docume
         std::snprintf(error, sizeof(error), "Define the CUSTOM profile first");
         valid = false;
     }
+    if (valid && !std::strcmp(candidate->can.profile_id.data(), "custom")) {
+        auto* runtime = createLarge<CustomProfileRuntime>();
+        const char* why = runtime && runtime->build(*custom)
+            ? busError(*candidate, &runtime->profile()) : "Invalid CUSTOM profile";
+        if (why) { std::snprintf(error,sizeof(error),"%s",why); valid=false; }
+        destroyLarge(runtime);
+    }
     valid = valid && candidate->validate().valid;
     const bool saved = valid && submit(*candidate, logging, sends_custom ? custom : nullptr);
     destroyLarge(candidate);
@@ -380,6 +388,37 @@ bool ConfigPortal::submit(const AppConfig& candidate, const LogSettings& logging
 esp_err_t ConfigPortal::handleIndex(httpd_req_t* request) {
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     return httpd_resp_send(request, kPortalPage, HTTPD_RESP_USE_STRLEN);
+}
+
+void ConfigPortal::setMonitor(const CanMonitor& m, const CanPair& pair, uint32_t now) {
+    Lock lock(mutex_);
+    monitor_ = m;
+    monitor_time_ = now;
+    for (size_t i=0; i<parameterCount(); ++i)
+        active_[i] = (pair.chassis.get(ParameterId(i)).valid ? 1 : 0) |
+                     (pair.ecu.get(ParameterId(i)).valid ? 2 : 0);
+}
+
+esp_err_t ConfigPortal::handleMonitor(httpd_req_t* request) {
+    auto* p = self(request);
+    JsonDocument doc(LargeAllocator::instance());
+    {
+        Lock lock(p->mutex_);
+        const auto& m = p->monitor_;
+        doc["total"] = m.total;
+        doc["overflow"] = m.overflow;
+        auto rows = doc["rows"].to<JsonArray>();
+        for (unsigned i=0; i<m.used; ++i) {
+            const auto& r=m.rows[i];
+            auto row=rows.add<JsonArray>();
+            row.add(r.id); row.add(r.ext); row.add(r.dlc); row.add(r.count);
+            row.add(r.hz(p->monitor_time_)); row.add(r.match);
+            row.add(p->monitor_time_-r.last);
+        }
+        auto active=doc["active"].to<JsonArray>();
+        for (auto mask : p->active_) active.add(mask);
+    }
+    return sendJson(request,doc);
 }
 
 esp_err_t ConfigPortal::handleStatus(httpd_req_t* request) {

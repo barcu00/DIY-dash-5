@@ -18,6 +18,8 @@ enum class SettingsCategory : uint8_t {
     Logging,
     CustomProfile,
     CanMapping,
+    Sources,
+    Monitor,
 };
 
 enum class SettingsInputKind : uint8_t {

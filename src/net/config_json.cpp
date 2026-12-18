@@ -9,6 +9,7 @@
 #endif
 
 #include "ecu/can_profile_registry.h"
+#include "ecu/can_pair.h"
 #include "ecu/parameter_capabilities.h"
 #include "logging/large_alloc.h"
 #include "logging/log_parameters.h"
@@ -57,6 +58,7 @@ bool migrateLayoutIndex(unsigned stored, PageId page, bool legacy,
 
 void writeTile(const TileConfig& tile, JsonObject out) {
     out["p"] = static_cast<unsigned>(tile.parameter);
+    out["src"] = tile.can_source;
     out["v"] = tile.visible;
     out["d"] = tile.decimals;
     JsonObject warning = out["w"].to<JsonObject>();
@@ -94,6 +96,11 @@ bool readTile(JsonVariantConst in, TileConfig& tile, char* error, std::size_t ca
         const unsigned parameter = in["p"].as<unsigned>();
         if (parameter >= parameterCount()) return fail(error, capacity, "Unknown parameter in a tile");
         tile.parameter = static_cast<ParameterId>(parameter);
+    }
+    if (!in["src"].isNull()) {
+        if (!in["src"].is<unsigned>() || in["src"].as<unsigned>() > 2)
+            return fail(error, capacity, "Invalid tile source");
+        tile.can_source = in["src"].as<uint8_t>();
     }
     readBool(in["v"], tile.visible);
     if (in["d"].is<unsigned>()) tile.decimals = static_cast<uint8_t>(in["d"].as<unsigned>() > 3U ? 3U : in["d"].as<unsigned>());
@@ -134,6 +141,9 @@ void writeConfigJson(const AppConfig& config, const LogSettings& logging, JsonDo
     can["bitrate"] = config.can.bitrate;
     can["timeout"] = config.can.timeout_ms;
     can["ack"] = config.can_ack;
+    can["mode"] = config.bus.mode;
+    can["chassis"] = config.bus.chassis.data();
+    can["priority"] = config.bus.priority;
     can["offset"] = config.mapping.offset;
     JsonArray rules = can["rules"].to<JsonArray>();
     for (unsigned i = 0; i < config.mapping.count && i < CanIdMapping::Capacity; ++i) {
@@ -195,6 +205,10 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
     readNumber(source["trendWindow"], config.trend_window_s);
     readNumber(source["rpmScaleMax"], config.rpm_scale_max);
     readBool(source["racechrono"], config.racechrono.enabled);
+    if (schema < 15) {
+        config.bus = {};
+        config.resetTileSources();
+    }
     JsonVariantConst can = source["can"];
     if (can.is<JsonObjectConst>()) {
         if (can["profile"].is<const char*>()) {
@@ -207,6 +221,22 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
                 config.mapping = {};
             config.can.profile_id.fill('\0');
             std::strncpy(config.can.profile_id.data(), id, config.can.profile_id.size() - 1U);
+        }
+        if (!can["mode"].isNull()) {
+            if (!can["mode"].is<unsigned>() || can["mode"].as<unsigned>() > 4)
+                return fail(error, capacity, "Invalid connection");
+            config.bus.mode = can["mode"].as<uint8_t>();
+        }
+        if (!can["priority"].isNull()) {
+            if (!can["priority"].is<unsigned>() || can["priority"].as<unsigned>() > 2)
+                return fail(error, capacity, "Invalid priority");
+            config.bus.priority = can["priority"].as<uint8_t>();
+        }
+        if (!can["chassis"].isNull()) {
+            const char* id = can["chassis"].as<const char*>();
+            if (!id || std::strlen(id) >= config.bus.chassis.size())
+                return fail(error, capacity, "Invalid chassis");
+            std::strcpy(config.bus.chassis.data(),id);
         }
         readNumber(can["bitrate"], config.can.bitrate);
         readNumber(can["timeout"], config.can.timeout_ms);
@@ -230,6 +260,8 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
         if (!config.mapping.valid(profile == CanProfileRegistry::custom() ? nullptr : profile))
             return fail(error, capacity, "Invalid CAN mapping: check profile, range and duplicate IDs");
     }
+    if (std::strcmp(config.can.profile_id.data(), "custom") != 0)
+        if (const char* why = busError(config)) return fail(error, capacity, why);
     JsonVariantConst shift = source["shift"];
     if (shift.is<JsonObjectConst>()) {
         readNumber(shift["start"], config.shift.start_rpm);
@@ -304,11 +336,14 @@ bool readConfigJson(JsonVariantConst source, AppConfig& config, LogSettings& log
 
 void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
     document.clear();
-    const CanProfile* profile = CanProfileRegistry::find(config.can.profile_id.data());
+    auto* pair = createLarge<CanPair>();
+    if (pair) pair->configure(config);
+    const CanProfile* profile = pair ? pair->profile() : nullptr;
     const ParameterCapabilities capabilities =
         ParameterCapabilities::forSource(config.data_source, profile);
     const LogParameterList loggable =
         LogParameterList::build(config.data_source, profile, config.racechrono.enabled);
+    destroyLarge(pair);
     JsonArray parameters = document["parameters"].to<JsonArray>();
     for (std::size_t i = 0U; i < parameterCount(); ++i) {
         const ParameterDescriptor& descriptor = parameterDescriptor(static_cast<ParameterId>(i));
@@ -365,6 +400,10 @@ void writeCatalogJson(const AppConfig& config, JsonDocument& document) {
         entry["verification"] = item->verification == CanProfileVerification::Verified
                                       ? "verified" : "experimental";
         entry["transmits"] = item->uds != nullptr;
+        entry["chassis"] = chassisProfile(item);
+        auto caps = ParameterCapabilities::forSource(DataSource::Can,item);
+        auto idsAvailable = entry["channels"].to<JsonArray>();
+        for (size_t j=0; j<caps.count(); ++j) idsAvailable.add(unsigned(caps.at(j)));
         if (!item->uds && item != CanProfileRegistry::custom()) {
             entry["base"] = item->base_id;
             JsonArray ids = entry["frames"].to<JsonArray>();

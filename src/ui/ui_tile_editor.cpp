@@ -40,6 +40,11 @@ void Ui::openEditor(TileAddress address) {
     editor_visible_=lv_checkbox_create(editor_data_panel_);lv_obj_set_pos(editor_visible_,20,158);
     lv_checkbox_set_text(editor_visible_,"VISIBLE");
     darkCheckbox(editor_visible_);
+    editor_source_=lv_dropdown_create(editor_data_panel_);
+    lv_obj_set_pos(editor_source_,170,146); lv_obj_set_size(editor_source_,260,48);
+    lv_dropdown_set_options(editor_source_,"Source: Auto\nSource: Chassis\nSource: ECU");
+    darkDropdown(editor_source_);
+    lv_obj_add_event_cb(editor_source_,editorTabEvent,LV_EVENT_VALUE_CHANGED,reinterpret_cast<void*>(16));
     editor_decimals_label_=label(editor_data_panel_,"DECIMALS",20,220,&lv_font_montserrat_14,UiTheme::muted());
     editor_decimals_=lv_dropdown_create(editor_data_panel_);lv_obj_set_pos(editor_decimals_,170,208);
     lv_obj_set_size(editor_decimals_,160,48);lv_dropdown_set_options(editor_decimals_,"0\n1\n2\n3\n4\n5");
@@ -130,6 +135,9 @@ void Ui::showEditorTab(uint8_t tab) {
 void Ui::editorTabEvent(lv_event_t* event) {
     if(!instance_ || !instance_->editor_.isOpen())return;
     auto* self=instance_;const auto action=reinterpret_cast<intptr_t>(lv_event_get_user_data(event));
+    if(action==16) {
+        self->syncEditorDraftFromControls();self->refreshEditorPreview();return;
+    }
     if(action>=10 && action<=15) {
         lv_dropdown_set_selected(self->editor_decimals_,action-10);
         self->syncEditorDraftFromControls();self->refreshEditorPreview();return;
@@ -159,6 +167,10 @@ void Ui::loadEditorControlsFromDraft() {
         char text[96];std::snprintf(text,sizeof(text),"%s  >",parameterDescriptor(id).name);
         lv_label_set_text(editor_parameter_value_,text);
     }
+    lv_dropdown_set_selected(editor_source_,t.can_source);
+    if(active_source_!=DataSource::Can || isRaceChronoParameter(id) || isOdometerParameter(id))
+        lv_obj_add_flag(editor_source_,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(editor_source_,LV_OBJ_FLAG_HIDDEN);
     if(t.visible)lv_obj_add_state(editor_visible_,LV_STATE_CHECKED);else lv_obj_clear_state(editor_visible_,LV_STATE_CHECKED);
     lv_dropdown_set_selected(editor_decimals_,t.decimals);lv_dropdown_set_selected(editor_flag_color_,static_cast<uint16_t>(t.flag_active_color));
     if(t.warning.enabled)lv_obj_add_state(editor_warning_,LV_STATE_CHECKED);else lv_obj_clear_state(editor_warning_,LV_STATE_CHECKED);
@@ -181,6 +193,7 @@ void Ui::loadEditorControlsFromDraft() {
 void Ui::syncEditorDraftFromControls() {
     if(!editor_.isOpen())return;
     editor_controls_valid_=true;
+    editor_.setCanSource(lv_dropdown_get_selected(editor_source_));
     editor_.setVisible(lv_obj_has_state(editor_visible_,LV_STATE_CHECKED));
     editor_.setFlagActiveColor(static_cast<FlagActiveColor>(lv_dropdown_get_selected(editor_flag_color_)));
     const auto id=editor_.draft().tile.parameter;
@@ -230,8 +243,8 @@ void Ui::refreshEditorPreview() {
         lv_obj_set_style_bg_color(editor_decimal_buttons_[i],i==t.decimals ? UiTheme::blue():UiTheme::background(),0);
         lv_obj_set_style_text_color(lv_obj_get_child(editor_decimal_buttons_[i],0),i==t.decimals ? UiTheme::background():UiTheme::text(),0);
     }
-    const CompositeTelemetryView state(latest_state_,latest_racechrono_,odometer_);
-    const auto& signal=state.get(t.parameter);const auto value=UnitPresenter::present(t.parameter,signal.value,config_->units);
+    const CompositeTelemetryView state(latest_state_,latest_racechrono_,odometer_,latest_chassis_,latest_ecu_);
+    const auto& signal=state.get(t.parameter,t.can_source);const auto value=UnitPresenter::present(t.parameter,signal.value,config_->units);
     char text[64]="---";
     if(signal.valid && (capabilities_.supports(t.parameter) ||
                         isRaceChronoParameter(t.parameter) || isOdometerParameter(t.parameter))) {
