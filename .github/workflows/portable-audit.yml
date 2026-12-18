@@ -1,0 +1,90 @@
+name: Portable dashboard audit
+on: push
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c18eb73fc6c4706d14c0c9d7fc5458c69f9b98f3
+          sparse-checkout: simulator
+      - run: pip install playwright pillow
+      - name: Test offline portable file
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          from io import BytesIO
+          import base64,hashlib
+          file=Path('simulator/index.html')
+          raw=file.read_bytes()
+          assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()=='767c6af46d1437f04f8d8ef55bb00bdc79e7ce0d'
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              page=browser.new_page(viewport={'width':1100,'height':760},offline=True)
+              errors=[]
+              page.on('pageerror',lambda e: errors.append(str(e)))
+              page.goto(file.resolve().as_uri())
+              page.wait_for_function("typeof Module._sim_pointer==='function'")
+              box=page.locator('#lcd').bounding_box()
+              def tap(x,y,ms=120):
+                  page.mouse.move(box['x']+x*box['width']/800,box['y']+y*box['height']/480)
+                  page.mouse.down()
+                  page.wait_for_timeout(ms)
+                  page.mouse.up()
+                  page.wait_for_timeout(450)
+              def snap(name):
+                  page.wait_for_timeout(350)
+                  img=Image.open(BytesIO(base64.b64decode(page.eval_on_selector('#lcd',"c=>c.toDataURL().split(',')[1]")))).convert('RGB')
+                  img.save(name+'.png')
+                  assert img.size==(800,480) and len(img.getcolors(1000000))>20
+                  return img
+              def delta(a,b):
+                  return sum(ImageChops.difference(a,b).convert('L').histogram()[12:])
+              page.wait_for_timeout(1100)
+              a=snap('dash')
+              def compare(name,prev):
+                  im=snap(name)
+                  print('CHANGE',name,delta(prev,im),flush=True)
+                  return im
+              b=compare('motion',a)
+              tap(400,453)
+              t=compare('track',b)
+              tap(680,453)
+              s=compare('settings',t)
+              tap(300,150)
+              d=compare('data',s)
+              tap(300,134)
+              u=compare('sources',d)
+              tap(72,35)
+              tap(295,357)
+              m=compare('monitor',d)
+              tap(72,35)
+              tap(130,453)
+              page.wait_for_timeout(500)
+              a=snap('returned')
+              tap(90,102,1200)
+              e=compare('editor',a)
+              tap(100,445)
+              tap(680,453)
+              tap(300,150)
+              tap(120,134)
+              snap('dropdown')
+              tap(100,201)
+              snap('selected')
+              tap(120,453)
+              page.wait_for_timeout(1200)
+              ca=snap('can')
+              cb=compare('can_motion',ca)
+              print('ERRORS',errors,'STATUS',page.locator('#status').text_content())
+              assert not errors and delta(a,e)>5000 and delta(t,s)>5000 and delta(s,d)>5000 and delta(u,d)>5000 and delta(b,t)>5000 and delta(b,Image.open('dash.png'))>50
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit
+          path: '*.png'
+
