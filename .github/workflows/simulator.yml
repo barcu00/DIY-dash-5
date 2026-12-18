@@ -26,24 +26,39 @@ jobs:
         run: |
           curl -fL https://github.com/lvgl/lvgl/archive/refs/tags/v8.4.0.tar.gz -o /tmp/lvgl.tar.gz
           tar -xzf /tmp/lvgl.tar.gz -C /tmp
+          curl -fL https://github.com/bblanchon/ArduinoJson/archive/refs/tags/v7.2.1.tar.gz | tar -xz -C /tmp
+      - name: Embed Web Config layout previews
+        shell: python
+        run: |
+          import base64,json,re,pathlib
+          src=pathlib.Path('src/net/portal_images.h').read_text()
+          previews=['data:image/jpeg;base64,'+base64.b64encode(bytes.fromhex(''.join(re.findall('0x(..)',block)))).decode()
+                    for block in re.findall(r'kLayoutImage\d+\[\] = \{([^}]+)',src)]
+          assert len(previews)==10
+          shell=pathlib.Path('design/simulator/shell.html')
+          shell.write_text(shell.read_text().replace('/*PREVIEWS*/[]',json.dumps(previews)))
       - name: Build simulator
         shell: bash
         run: |
           set -euo pipefail
           source /tmp/emsdk/emsdk_env.sh
-          flags="-O2 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -Idesign/production-preview/host -Idesign/production-preview -Isrc -I/tmp/lvgl-8.4.0"
+          flags="-O2 -DDIY_DASH_WIFI=1 -I/tmp/ArduinoJson-7.2.1/src -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -Idesign/production-preview/host -Idesign/production-preview -Isrc -I/tmp/lvgl-8.4.0"
           mkdir -p /tmp/sim-obj simulator
           find /tmp/lvgl-8.4.0/src src/ui/fonts -name '*.c' -print0 |
             xargs -0 -P "$(nproc)" -I{} sh -c 'emcc '"$flags"' -c "$1" -o "/tmp/sim-obj/$(echo "$1" | tr / _).o"' _ {}
           em++ -std=c++17 $flags \
-            design/simulator/sim.cpp src/settings/app_config.cpp src/settings/config_repository.cpp \
+            design/simulator/sim.cpp src/net/config_json.cpp src/settings/app_config.cpp src/settings/config_repository.cpp \
             $(find src/telemetry src/ecu src/alarms src/odometer src/logging -name '*.cpp') \
             $(find src/racechrono -name '*.cpp' ! -name 'racechrono_ble_transport.cpp') \
             $(find src/ui -maxdepth 1 -name '*.cpp') \
             /tmp/sim-obj/*.o \
-            -sSINGLE_FILE=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
+            -sSINGLE_FILE=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152 -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString \
             --shell-file design/simulator/shell.html -o simulator/index.html
           ls -l simulator
+      - name: Offline Chrome checks
+        run: |
+          pip install playwright pillow
+          python design/simulator/offline_test.py
       - uses: actions/upload-artifact@v4
         with:
           name: DIY-Dash-5-inch-simulator

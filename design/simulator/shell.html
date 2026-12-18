@@ -1,55 +1,134 @@
-<title>DIY Dash 5" Simulator</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DIY Dash · Portable</title>
 <style>
-/* Layout: the panel in a dark bezel, centered, with one line of help below. Dark only, like the dashboard. */
-:root {
-  --bg: #050607;
-  --bezel: #111417;
-  --edge: #2a3038;
-  --fg: #e8eef4;
-  --muted: #8fa1b3;
-  --accent: #00d5f4;
-  color-scheme: dark;
-}
-* { box-sizing: border-box; }
-html, body { height: 100%; }
-body {
-  margin: 0; background: var(--bg); color: var(--fg);
-  font: 15px/1.5 "Helvetica Neue", Arial, sans-serif;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 16px;
-}
-.device {
-  width: 100%; max-width: 860px; padding: 22px 30px; border-radius: 18px;
-  background: var(--bezel); border: 1px solid var(--edge);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
-}
-canvas {
-  display: block; width: 100%; max-width: 100%; aspect-ratio: 800 / 480; height: auto;
-  background: #000; border-radius: 3px; touch-action: none; cursor: pointer;
-  image-rendering: auto;
-}
-.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; color: var(--muted); font-size: 13px; max-width: 860px; text-align: center; }
-.meta b { color: var(--accent); font-weight: 600; letter-spacing: .04em; }
-#status { color: var(--muted); font-size: 13px; }
+*{box-sizing:border-box}body{margin:auto;max-width:1190px;background:#090d11;color:#edf3fa;font:14px/1.5 system-ui,sans-serif;padding:3vh 18px;color-scheme:dark;--a:#53dcf5;--m:#99acbd}
+header,footer,.row,label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font-size:23px;font-style:italic;letter-spacing:-1px;margin:12px 0}b,output{color:var(--a)}small,h2{font-size:11px;letter-spacing:1.6px;color:var(--m);text-transform:uppercase}
+main{display:grid;grid-template-columns:minmax(0,838px) 286px;gap:20px;margin:12px 0}
+aside,.frame{background:#121920;border:1px solid #2b3741;border-radius:16px;padding:18px}
+canvas{display:block;width:100%;height:auto;touch-action:none;cursor:pointer;background:black}
+aside{display:grid;gap:10px}h2{margin:0}hr{width:100%;border:0;border-top:1px solid #303c47;margin:4px 0}
+button{color:inherit;background:#202c37;border:1px solid #374755;padding:9px 12px;border-radius:7px;cursor:pointer;font:600 13px system-ui}
+button:hover,button[aria-pressed=true]{color:var(--a);border-color:var(--a)}
+button:disabled{opacity:.5;pointer-events:none}.row button{flex:auto}
+#web{background:var(--a);color:#061319}#alert{color:#ff998b}input{width:100%;accent-color:var(--a);margin:0}
+output,#live{font:600 14px monospace}p,footer{font-size:13px;color:var(--m)}dialog{width:97vw;max-width:1260px;height:95vh;background:#10171e;border:1px solid #45586b;border-radius:14px}
+iframe{width:100%;height:calc(100% - 50px);border:0;margin-top:8px}
+@media(max-width:900px){main{grid-template-columns:1fr}.frame{padding:6px}body{padding:10px}}
 </style>
-
-<div class="device"><canvas id="lcd" width="800" height="480" aria-label="Dashboard screen, 800 by 480"></canvas></div>
-<div class="meta">
-  <span><b>WAVESHARE 5"</b>&nbsp; 800 × 480</span>
-  <span>Click = tap · hold a tile = edit</span>
-  <span>DEMO data · settings kept until reload</span>
-</div>
-<div id="status">Loading firmware UI…</div>
-
+<header><h1>DIY DASH <b>5</b> &nbsp;<small>Portable simulator</small></h1><button id="web">Web Config ↗</button></header>
+<main><section><div class="frame"><canvas id="lcd" width="800" height="480" aria-label="Dashboard touchscreen"></canvas></div>
+<p class="row"><span>Tap to navigate · Hold a tile to edit</span><b id="live"></b></p>
+<p id="status" role="status">Starting LVGL…</p></section>
+<aside>
+<h2>Signal source</h2>
+<div class="row"><button id="demo">Demo</button><button id="bmw">CAN · E46 + MS43</button></div>
+<div class="row"><button id="race">RaceChrono</button><button id="pause">Pause CAN</button></div>
+<hr><div class="row"><h2>Live inputs</h2><button id="auto">Auto all</button></div>
+<div id="inputs"></div>
+<button id="alert">Test warning · 125 °C / 5 s</button>
+<hr><h2>Session log</h2>
+<div class="row"><button id="rec">Record</button><button id="csv" disabled>Get CSV</button></div>
+<hr><h2>Configuration</h2>
+<div class="row"><button id="save">Export</button><button id="load">Import</button><button id="reset">Reset</button></div>
+<input type="file" id="file" accept=".json" hidden>
+</aside></main>
+<footer>Offline · Synthetic passive CAN and RaceChrono only. No UDS, physical radios or SD card. Export settings before moving this file. CSV holds the latest session only (8 MiB).</footer>
+<dialog id="portal"><header>Web Config · offline<button id="close">Return to dash</button></header><iframe title="Web Config"></iframe></dialog>
 <script>
+const $=id=>document.getElementById(id), key='diy-dash-portable-v2';
+const msg=s=>$('status').textContent=s;
+let paused=false;
+window.csv='';
+window.storeDash=s=>{
+  try{localStorage.setItem(key,s);msg('Saved in this browser · Export for a portable backup.')}
+  catch{msg('Storage unavailable · Export your settings before closing.')}
+};
+const ctl=(op,v=0)=>Module._sim_control(op,v);
+const data=(kind=0)=>JSON.parse(Module.UTF8ToString(Module._sim_json(kind)));
+function apply(c){
+  const error=Module.ccall('sim_apply','string',['string'],[JSON.stringify(c)]);
+  if(error)throw Error(error);
+}
+function download(name,content){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+window.portalApi=async(url,options)=>{
+  if(url==='/api/config'){
+    if(options?.method==='POST'){apply(JSON.parse(options.body));return {ok:true}}
+    return data();
+  }
+  if(url==='/api/catalog')return data(1);
+  if(url==='/api/can')return data(2);
+  if(url==='/api/status')return {board:'Portable 5″',card:false};
+  if(url.startsWith('/api/profile/copy/'))return JSON.parse(Module.ccall('sim_copy','string',['string'],[url.split('/').pop()]));
+  throw Error('Unavailable offline');
+};
+window.openPortal=()=>{
+  const page=Module.UTF8ToString(Module._sim_portal())
+    .replace('async function api(url,options){','async function api(url,options){return parent.portalApi(url,options);')
+    .replace(",['files','Files']",'')
+    .replace('<script>','<script>window.LAYOUT_IMAGES=parent.previews;');
+  document.querySelector('iframe').srcdoc=page;
+  $('portal').showModal();
+};
+window.previews=/*PREVIEWS*/[];
+function start(){
+  msg('Ready · BMW preset replaces CAN mapping. Save dashboard edits before switching sources.');
+  try{const saved=localStorage.getItem(key);if(saved)apply(JSON.parse(saved))}catch(e){msg('Restore failed · '+e.message)}
+  $('web').onclick=openPortal;
+  $('close').onclick=()=>$('portal').close();
+  $('portal').onclose=()=>document.querySelector('iframe').srcdoc='';
+  const action=fn=>()=>{try{let c=data();fn(c);apply(c)}catch(e){msg(e.message)}};
+  $('demo').onclick=action(c=>c.source='demo');
+  $('bmw').onclick=action(c=>{
+    c.source='can';
+    Object.assign(c.can,{mode:1,chassis:'bmw_e46_can',profile:'bmw_ms43_stock',bitrate:500000,rules:[],offset:0,ack:false,priority:0});
+    paused=false;ctl(5,0);
+  });
+  $('race').onclick=action(c=>c.racechrono=!c.racechrono);
+  $('pause').onclick=()=>ctl(5,Number(paused=!paused));
+  $('alert').onclick=()=>ctl(3);
+  $('rec').onclick=()=>ctl(4);
+  $('csv').onclick=()=>download('DIY-Dash.csv',window.csv);
+  $('save').onclick=()=>download('DIY-Dash.json',JSON.stringify(data(),null,2));
+  $('reset').onclick=()=>{if(confirm('Reset local settings and discard the session log?')){
+    try{localStorage.removeItem(key)}catch{}location.reload()
+  }};
+  $('load').onclick=()=>$('file').click();
+  $('file').onchange=async e=>{
+    try{const f=e.target.files[0];if(!f||f.size>300000)throw Error('Choose a configuration under 300 KB');
+      apply(JSON.parse(await f.text()))}catch(err){msg(err.message)}finally{e.target.value=''}
+  };
+  const resets=[];
+  [['Engine speed',10000,50,'rpm'],['Coolant',150,1,'°C'],['Oil temperature',180,1,'°C']].forEach(([name,max,step,unit],i)=>{
+    const div=document.createElement('div');
+    div.innerHTML='<label for="slider'+i+'">'+name+'<output>Auto</output></label><input id="slider'+i+'" type="range" min="0" max="'+max+'" step="'+step+'">';
+    $('inputs').append(div);
+    const input=div.lastChild,out=div.querySelector('output');
+    input.oninput=()=>{out.value=input.value+' '+unit;ctl(i,+input.value)};
+    resets.push(()=>{out.value='Auto';ctl(i,-1)});
+  });
+  $('auto').onclick=()=>resets.forEach(f=>f());
+  setInterval(()=>{
+    const can=ctl(11),rec=ctl(9),r=ctl(6);
+    $('live').textContent=(can?'CAN · '+ctl(7)+' RX':'DEMO')+'  /  '+(r<0?'—':r)+' RPM  /  RC '+ctl(8);
+    $('rec').textContent=rec?'Stop ●':'Record';
+    $('csv').disabled=rec||!window.csv;
+    $('pause').disabled=!can;
+    $('pause').textContent=paused?'Resume CAN':'Pause CAN';
+    for(const [id,on] of [['race',ctl(12)],['demo',!can],['pause',paused]])$(id).setAttribute('aria-pressed',String(!!on));
+  },200);
+  window.dashReady=true;
+}
 var Module = {
   print: function (text) { console.log(text); },
   printErr: function (text) { console.warn(text); },
   onRuntimeInitialized: function () {
-    document.getElementById('status').textContent = '';
+    setTimeout(start,0);
     var canvas = document.getElementById('lcd');
     var down = false;
     function send(event, pressed) {
