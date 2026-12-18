@@ -70,6 +70,7 @@ window.portalApi=async(url,options)=>{
 window.openPortal=()=>{
   const page=Module.UTF8ToString(Module._sim_portal())
     .replace('async function api(url,options){','async function api(url,options){return parent.portalApi(url,options);')
+    .replace('Press EXIT CONFIG on the dash to see the changes.','Select Return to dash to see changes.')
     .replace(",['files','Files']",'')
     .replace('<script>','<script>window.LAYOUT_IMAGES=parent.previews;');
   document.querySelector('iframe').srcdoc=page;
@@ -80,7 +81,10 @@ function start(){
   msg('Ready · BMW preset replaces CAN mapping. Save dashboard edits before switching sources.');
   try{const saved=localStorage.getItem(key);if(saved)apply(JSON.parse(saved))}catch(e){msg('Restore failed · '+e.message)}
   $('web').onclick=openPortal;
-  $('close').onclick=()=>$('portal').close();
+  $('close').onclick=()=>{
+    if(!document.querySelector('iframe').contentWindow.dirty?.()||confirm('Discard unsaved Web Config changes?'))$('portal').close();
+  };
+  $('portal').oncancel=e=>{e.preventDefault();$('close').click()};
   $('portal').onclose=()=>document.querySelector('iframe').srcdoc='';
   const action=fn=>()=>{try{let c=data();fn(c);apply(c)}catch(e){msg(e.message)}};
   $('demo').onclick=action(c=>c.source='demo');

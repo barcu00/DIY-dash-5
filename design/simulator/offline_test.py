@@ -81,6 +81,17 @@ with sync_playwright() as pw:
     portal.get_by_text('Screens',exact=True).first.click(timeout=5000)
     wait("document.querySelector('iframe').contentWindow.LAYOUT_IMAGES.length===10")
     page.click('#close')
+    assert page.evaluate('data(1).layouts.length') == 10
+    for i in range(10):
+        page.evaluate("""async i=>{
+            const c=data();c.layouts.dash=i;
+            await portalApi('/api/config',{method:'POST',body:JSON.stringify(c)});
+        }""", i)
+        wait('data().layouts.dash==='+str(i))
+        snap('layout'+str(i))
+    page.reload()
+    wait('window.dashReady && data().layouts.dash===9')
+    assert page.evaluate("""()=>{const c=data();c.shift.max=0;
+        try{apply(c);return false}catch(e){return data().shift.max>0}}""")
     print('ERRORS',errors)
     assert not errors
-

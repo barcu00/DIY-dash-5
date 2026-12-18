@@ -237,8 +237,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* sim_apply(const char* body){
     CustomCanProfile incoming;
     bool changed=!doc["customProfile"].isNull();
     if(changed && !readCustomProfileJson(doc["customProfile"],incoming,error,sizeof error)) return error;
+    if(!next.validate().valid) return "Invalid shift light thresholds or CAN settings";
     if(auto reason=check(next,changed?&incoming:nullptr)) return reason;
-    next.validate();
     config=next;
     logger.setSettings(logs);
     sources();
@@ -320,6 +320,8 @@ void simulateRace(uint32_t now){
 UiRuntimeStatus runtimeStatus() {
     UiRuntimeStatus status{};
     status.monitor=&monitor;
+    status.received_frames=monitor.total;
+    status.can_mode=pair.combined.uds && pair.enabled?"UDS unavailable":"simulated RX";
     status.racechrono_connection=config.racechrono.enabled?RaceChronoConnectionState::Active:RaceChronoConnectionState::Disabled;
     status.racechrono=racechrono.snapshotStatus(nowMs());
     status.can_status = telemetry.canStatus();
@@ -395,6 +397,11 @@ void frame() {
     if (scheduler.takeRender(now)) {
         ++ui_updates;
         ui.update(view, diagnostics(now), runtimeStatus(), config, warnings);
+    }
+    static int brightness=-1;
+    if(brightness!=board.brightness_percent){
+        brightness=board.brightness_percent;
+        EM_ASM({ document.getElementById('lcd').style.filter='brightness('+($0 || 100)+'%)'; },brightness);
     }
     lv_timer_handler();
 }
