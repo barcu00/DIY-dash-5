@@ -26,9 +26,10 @@ inline void frame(lv_obj_t* o) {
 inline void control(lv_obj_t* o) {
     frame(o);
     // The default LVGL theme otherwise fades disabled buttons towards white.
-    lv_obj_set_style_color_filter_opa(o,LV_OPA_TRANSP,0);
+    lv_obj_set_style_color_filter_opa(o,LV_OPA_TRANSP,LV_STATE_DISABLED);
+    lv_obj_set_style_color_filter_opa(o,LV_OPA_TRANSP,LV_STATE_PRESSED);
     lv_obj_set_style_text_opa(o,LV_OPA_50,LV_STATE_DISABLED);
-    lv_obj_set_style_border_opa(o,LV_OPA_50,LV_STATE_DISABLED);
+    lv_obj_set_style_border_opa(o,LV_OPA_COVER,LV_STATE_DISABLED);
     lv_obj_set_style_bg_color(o,lv_color_mix(UiTheme::accent(),UiTheme::panel(),40),LV_STATE_PRESSED);
 }
 inline void drawSelection(lv_event_t* e) {

@@ -10,7 +10,7 @@ void styleTab(lv_obj_t* button,bool active) {
     auto bg=UiTheme::panel();
     lv_obj_set_style_bg_color(button,bg,0);
     lv_obj_set_style_bg_color(button,lv_color_mix(UiTheme::accent(),bg,40),LV_STATE_PRESSED);
-    lv_obj_set_style_color_filter_opa(button,LV_OPA_TRANSP,0);
+    lv_obj_set_style_color_filter_opa(button,LV_OPA_TRANSP,LV_STATE_PRESSED);
     lv_obj_set_style_text_color(button,active?UiTheme::accent():UiTheme::muted(),0);
     if(active) lv_obj_set_style_bg_color(lv_obj_get_child(button,1),UiTheme::accent(),0);
 }
