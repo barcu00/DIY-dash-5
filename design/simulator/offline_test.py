@@ -126,13 +126,16 @@ with sync_playwright() as pw:
     tap(680,453)
     tap(170,278)
     logging=snap('logging')
-    fill=logging.getpixel((36,110))
+    # Derive the exact RGB565 fill from a text-free patch between the labels.
+    fill=logging.getpixel((435,95))
     same_surface(logging,fill,(536,125),(306,305),(425,305))
     tap(72,35)
     home=snap('custom-home')
     same_surface(home,fill,(34,83),(34,176),(34,271))
     edge=home.getpixel((100,68))
     assert edge!=fill
+    assert all(abs(a-b)<9 for a,b in zip(fill,(23,40,63)))
+    assert all(abs(a-b)<9 for a,b in zip(edge,(109,49,240)))
     tap(580,278)
     rc=snap('custom-race')
     same_surface(rc,fill,(42,82),(420,82),(306,145))
