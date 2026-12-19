@@ -26,6 +26,10 @@ with sync_playwright() as pw:
         return img
     def delta(a,b):
         return sum(ImageChops.difference(a,b).convert('L').histogram()[12:])
+    def same_surface(img, reference, *points):
+        for point in points:
+            actual=img.getpixel(point)
+            assert actual==reference, (point, actual, reference)
     page.wait_for_timeout(1100)
     a=snap('dash')
     def compare(name,prev):
@@ -37,11 +41,21 @@ with sync_playwright() as pw:
     t=compare('track',b)
     tap(680,453)
     s=compare('settings',t)
+    fill=s.getpixel((34,83))
+    edge=s.getpixel((100,68))
+    assert fill!=edge
     for name,x,y in [('layouts',580,104),('rpm',580,194),('race',580,278),
                      ('units',170,365),('system',580,365)]:
         tap(x,y)
         menu=compare(name,s)
         assert delta(menu,s)>5000
+        same_surface(menu,fill,(34,24))
+        same_surface(menu,edge,(58,10))
+        if name=='layouts':
+            same_surface(menu,fill,(43,128),(417,128),(43,373))
+        if name=='race':
+            same_surface(menu,fill,(42,82),(420,82),(306,145))
+            same_surface(menu,edge,(100,66),(460,66),(200,116))
         tap(72,35)
         assert delta(s,snap(name+'-back'))<5000
     tap(170,104)
@@ -111,7 +125,23 @@ with sync_playwright() as pw:
     page.evaluate('()=>{const c=data();c.logging.autoStart=false;apply(c)}')
     tap(680,453)
     tap(170,278)
-    snap('logging')
+    custom_home=snap('logging')
+    fill=custom_home.getpixel((36,110))
+    same_surface(custom_home,fill,(536,125),(327,305),(443,305))
+    tap(72,35)
+    home=snap('custom-home')
+    same_surface(home,fill,(34,83),(34,176),(34,271))
+    edge=home.getpixel((100,68))
+    assert edge!=fill
+    tap(580,278)
+    rc=snap('custom-race')
+    same_surface(rc,fill,(42,82),(420,82),(306,145))
+    same_surface(rc,edge,(100,66),(460,66),(200,116))
+    tap(72,35)
+    tap(580,104)
+    layouts=snap('custom-layouts')
+    same_surface(layouts,fill,(43,128),(417,128),(43,373))
+    same_surface(layouts,edge,(80,111),(490,111))
     tap(130,453)
     page.evaluate("""()=>{const c=data();c.theme={preset:4,background:3,panel:4,border:5,accent:7};apply(c)}""")
     page.reload()
@@ -121,7 +151,8 @@ with sync_playwright() as pw:
     tap(330,330)
     tap(180,379)
     tap(322,147)
-    snap('palette')
+    palette=snap('palette')
+    same_surface(palette,palette.getpixel((477,153)),(556,153),(480,380),(640,380))
     tap(700,386)
     tap(72,35)
     wait('data().theme.rgb[3]!==0xE2E9F0')

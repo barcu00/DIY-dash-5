@@ -49,11 +49,7 @@ lv_obj_t* makeSpinbox(lv_obj_t* parent, int x, int y, int width,
                       uint8_t digits, uint8_t separator = 0U) {
     lv_obj_t* box = lv_spinbox_create(parent);
     lv_obj_set_pos(box, x, y); lv_obj_set_size(box, width, 38);
-    lv_obj_set_style_bg_color(box,UiTheme::panel(),0);
-    lv_obj_set_style_text_color(box,UiTheme::text(),0);
-    lv_obj_set_style_border_color(box,UiTheme::border(),0);
-    lv_obj_set_style_border_width(box,1,0);
-    lv_obj_set_style_radius(box,9,0);
+    EditorWidgets::control(box);
     lv_obj_set_style_bg_color(box,UiTheme::accent(),LV_PART_CURSOR);
     lv_obj_set_style_text_color(box,UiTheme::background(),LV_PART_CURSOR);
     lv_spinbox_set_range(box, minimum, maximum);
@@ -74,10 +70,6 @@ lv_obj_t* makeSettingsCard(lv_obj_t* parent, const char* title,
                            lv_event_cb_t callback, void* user_data) {
     lv_obj_t* button = makeButton(parent, title, x, y, width, height,
                                   callback, user_data);
-    lv_obj_set_style_bg_color(button, UiTheme::panel(), 0);
-    lv_obj_set_style_border_color(button, UiTheme::border(), 0);
-    lv_obj_set_style_border_width(button, 1, 0);
-    lv_obj_set_style_radius(button, 10, 0);
     lv_obj_t* caption = lv_obj_get_child(button, 0);
     lv_obj_set_width(caption, width - 20);
     lv_label_set_long_mode(caption, LV_LABEL_LONG_WRAP);
@@ -265,10 +257,7 @@ void Ui::showSettings(SettingsCategory category) {
                          category == SettingsCategory::RaceChrono
                              ? raceChronoBackEvent : settingsBackEvent);
     }
-    if(settings_back_) {
-        lv_obj_set_style_text_color(settings_back_,UiTheme::accent(),0);
-        lv_obj_set_style_border_color(settings_back_,UiTheme::accent(),0);
-    }
+    if(settings_back_) lv_obj_set_style_text_color(settings_back_,UiTheme::accent(),0);
     if (category == SettingsCategory::Home) createSettingsHome(panel);
     if (category == SettingsCategory::Display) createDisplaySettings(panel);
     if (category == SettingsCategory::DataCan) createDataCanSettings(panel);
@@ -390,6 +379,7 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
             lv_obj_align(chip,LV_ALIGN_LEFT_MID,10,0);
             lv_obj_set_style_radius(chip,5,0);
             lv_obj_set_style_border_width(chip,1,0);
+            lv_obj_set_style_border_color(chip,UiTheme::border(),0);
             lv_obj_clear_flag(chip,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
             makeLabel(b,">",178,13,&lv_font_montserrat_16,UiTheme::accent());
             continue;
@@ -409,12 +399,12 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
     lv_obj_set_size(themePreview_,300,206);
     lv_obj_set_style_pad_all(themePreview_,0,0);
     lv_obj_set_style_border_width(themePreview_,1,0);
-    lv_obj_set_style_border_color(themePreview_,UiTheme::muted(),0);
+    lv_obj_set_style_border_color(themePreview_,UiTheme::border(),0);
     themeTile_=lv_obj_create(themePreview_);
     lv_obj_set_pos(themeTile_,34,22);
     lv_obj_set_size(themeTile_,230,116);
     lv_obj_set_style_pad_all(themeTile_,0,0);
-    lv_obj_set_style_border_width(themeTile_,2,0);
+    lv_obj_set_style_border_width(themeTile_,1,0);
     auto* caption=makeLabel(themeTile_,"OIL TEMP",0,0,&lv_font_montserrat_14,UiTheme::muted());
     lv_obj_align(caption,LV_ALIGN_TOP_MID,0,15);
     auto* valueLabel=makeLabel(themeTile_,"108",0,0,&lv_font_montserrat_48,UiTheme::text());
@@ -500,10 +490,7 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     makeLabel(panel, "Only when the ECU is alone on the bus (bench, ECU-only harness)",
               100, 140, &lv_font_montserrat_12, UiTheme::muted());
     auto* statusBox=EditorWidgets::panel(panel,12,175,744,96);
-    lv_obj_set_style_bg_color(statusBox,UiTheme::panel(),0);
-    lv_obj_set_style_border_color(statusBox,UiTheme::border(),0);
-    lv_obj_set_style_border_width(statusBox,1,0);
-    lv_obj_set_style_radius(statusBox,10,0);
+    EditorWidgets::frame(statusBox);
     settings_status_ = makeLabel(panel, "", 26, 186,
                                  &lv_font_montserrat_14, UiTheme::muted());
     makeButton(panel, "MONITOR", 24, 280, 220, 52, settingsCategoryEvent,
@@ -782,9 +769,7 @@ void Ui::createLayoutSettings(lv_obj_t* panel) {
     auto* trackTab=makeButton(panel, "TRACK TILES", 388, 45, 364, 40, layoutSelectEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(PageId::Track)));
     auto* selectedTab=settings_flow_.layout()==PageId::Dash?dashTab:trackTab;
-    lv_obj_set_style_text_color(selectedTab,UiTheme::accent(),0);
-    lv_obj_set_style_border_color(selectedTab,UiTheme::accent(),0);
-    lv_obj_set_style_bg_color(selectedTab,lv_color_mix(UiTheme::accent(),UiTheme::panel(),24),0);
+    EditorWidgets::selectButton(selectedTab,true);
     const auto tiles = activeTiles(settings, settings_flow_.layout());
     const std::size_t count = tiles.size();
     settings_flow_.setLayoutTileCount(count);
@@ -837,10 +822,7 @@ void Ui::createSystemSettings(lv_obj_t* panel) {
     const AppConfig& settings = settingsConfig();
     for(int y:{4,144}) {
         auto* group=EditorWidgets::panel(panel,8,y,752,y==4?130:92);
-        lv_obj_set_style_bg_color(group,UiTheme::panel(),0);
-        lv_obj_set_style_border_color(group,UiTheme::border(),0);
-        lv_obj_set_style_border_width(group,1,0);
-        lv_obj_set_style_radius(group,10,0);
+        EditorWidgets::frame(group);
     }
     warning_sound_ = lv_checkbox_create(panel);
     EditorWidgets::darkCheckbox(warning_sound_);
@@ -869,7 +851,6 @@ void Ui::createSystemSettings(lv_obj_t* panel) {
                settingsResetEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(
                    SettingsResetTarget::Factory)));
-    lv_obj_set_style_border_color(factory,UiTheme::red(),0);
     lv_obj_set_style_text_color(factory,UiTheme::red(),0);
 #if defined(DIY_DASH_WIFI)
     addConfigButton(panel);
@@ -1152,8 +1133,10 @@ void Ui::showCommitFeedback(const char* message) {
     lv_obj_set_style_bg_color(
         commit_toast_, std::strcmp(message, "SAVE ERROR") == 0
                            ? UiTheme::red()
-                           : lv_color_hex(0x153B57),
+                           : UiTheme::panel(),
         0);
+    lv_obj_set_style_border_width(commit_toast_,1,0);
+    lv_obj_set_style_border_color(commit_toast_,UiTheme::border(),0);
     lv_label_set_text(commit_toast_, message);
     lv_obj_clear_flag(commit_toast_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(commit_toast_);
@@ -1278,9 +1261,7 @@ void Ui::showSettingsSaveFailure() {
     settings_discard_exit_ = makeButton(
         lv_layer_top(), "EXIT WITHOUT SAVE", 500, 404, 280, 58,
         discardSettingsExitEvent);
-    lv_obj_set_style_bg_color(settings_discard_exit_, UiTheme::red(), 0);
-    lv_obj_set_style_border_color(settings_discard_exit_, UiTheme::text(), 0);
-    lv_obj_set_style_border_width(settings_discard_exit_, 2, 0);
+    lv_obj_set_style_text_color(settings_discard_exit_,UiTheme::red(),0);
     lv_obj_move_foreground(settings_discard_exit_);
 }
 

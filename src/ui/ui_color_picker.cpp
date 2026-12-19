@@ -29,7 +29,6 @@ void Ui::openColorPicker(unsigned index) {
     p.rgb=settingsConfig().theme.color(index);
     p.hsv=hsvFromRgb(p.rgb);
     p.root=EditorWidgets::panel(settings_,0,0,800,480);
-    lv_obj_set_style_bg_color(p.root,lv_color_hex(0x0B1016),0);
     lv_obj_set_style_bg_opa(p.root,LV_OPA_COVER,0);
     EditorWidgets::label(p.root,titles[index],24,18,&lv_font_montserrat_24);
     EditorWidgets::label(p.root,"SATURATION  /  BRIGHTNESS",24,60,&lv_font_montserrat_12,UiTheme::muted());
@@ -49,20 +48,16 @@ void Ui::openColorPicker(unsigned index) {
     EditorWidgets::label(p.root,"HUE",24,414,&lv_font_montserrat_12,UiTheme::muted());
     EditorWidgets::label(p.root,"HEX   /   RRGGBB",466,28,&lv_font_montserrat_14,UiTheme::muted());
     p.swatch=EditorWidgets::panel(p.root,466,62,90,54);
-    lv_obj_set_style_border_width(p.swatch,1,0);
-    lv_obj_set_style_border_color(p.swatch,UiTheme::muted(),0);
+    EditorWidgets::frame(p.swatch);
     p.hex=EditorWidgets::label(p.root,"",572,74,&lv_font_montserrat_24);
     for(int i=0;i<16;i++){
         char digit[]={"0123456789ABCDEF"[i],0};
         auto* key=EditorWidgets::button(p.root,digit,466+79*(i%4),132+54*(i/4),73,48,colorEvent,kKey+i);
-        lv_obj_set_style_bg_color(key,lv_color_hex(0x1C2732),0);
         lv_obj_set_style_text_font(lv_obj_get_child(key,0),&lv_font_montserrat_20,0);
     }
     EditorWidgets::button(p.root,"UNDO",682,14,92,38,colorEvent,kUndo);
     EditorWidgets::button(p.root,"CANCEL",466,356,148,60,colorEvent,kCancel);
-    auto* apply=EditorWidgets::button(p.root,"APPLY",624,356,150,60,colorEvent,kApply,true);
-    lv_obj_set_style_bg_color(apply,UiTheme::blue(),0);
-    lv_obj_set_style_text_color(lv_obj_get_child(apply,0),lv_color_black(),0);
+    EditorWidgets::button(p.root,"APPLY",624,356,150,60,colorEvent,kApply,true);
     EditorWidgets::label(p.root,"Drag to pick a color or enter six hex digits.",466,434,&lv_font_montserrat_12,UiTheme::muted());
     refreshColorPicker();
 }

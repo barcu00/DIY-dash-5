@@ -39,10 +39,7 @@ lv_obj_t* card(lv_obj_t* parent, int x, int y, int w, int h, const char* title) 
     lv_obj_t* o = lv_obj_create(parent);
     lv_obj_set_pos(o, x, y);
     lv_obj_set_size(o, w, h);
-    lv_obj_set_style_bg_color(o, UiTheme::panel(), 0);
-    lv_obj_set_style_border_color(o, UiTheme::border(), 0);
-    lv_obj_set_style_border_width(o, 1, 0);
-    lv_obj_set_style_radius(o, 10, 0);
+    frame(o);
     lv_obj_set_style_pad_all(o, 0, 0);
     lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
     if (title[0] != '\0') label(o, title, 16, 12, &lv_font_montserrat_12, UiTheme::muted());
@@ -224,8 +221,7 @@ void Ui::refreshLoggingSettings() {
     }
 
     setText(page.record_label, status.recording ? "STOP LOG" : "START LOG");
-    lv_obj_set_style_bg_color(page.record_button,
-                              status.recording ? UiTheme::red() : UiTheme::accent(), 0);
+    lv_obj_set_style_text_color(page.record_label,status.recording?UiTheme::red():UiTheme::accent(),0);
     if (status.recording) {
         const uint32_t seconds = status.elapsed_ms / 1000U;
         std::snprintf(text, sizeof(text), "REC %s  %u:%02u  %u rows",

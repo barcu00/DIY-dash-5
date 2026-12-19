@@ -42,10 +42,7 @@ lv_color_t channelStateColor(RaceChronoChannelState state) {
 lv_obj_t* framedPanel(lv_obj_t* parent, int x, int y, int width,
                       int height) {
     lv_obj_t* object = panel(parent, x, y, width, height);
-    lv_obj_set_style_bg_color(object, lv_color_hex(0x10151B), 0);
-    lv_obj_set_style_border_color(object, UiTheme::border(), 0);
-    lv_obj_set_style_border_width(object, 1, 0);
-    lv_obj_set_style_radius(object, 7, 0);
+    frame(object);
     return object;
 }
 
@@ -60,7 +57,7 @@ lv_obj_t* clippedLabel(lv_obj_t* parent, const char* text, int x, int y,
 
 void addSeparator(lv_obj_t* parent, int y, int width) {
     lv_obj_t* line = panel(parent, 0, y, width, 1);
-    lv_obj_set_style_bg_color(line, lv_color_hex(0x283139), 0);
+    lv_obj_set_style_bg_color(line, UiTheme::border(), 0);
 }
 
 }  // namespace
@@ -74,16 +71,12 @@ void Ui::createRaceChronoSettings(lv_obj_t* root) {
                        raceChronoChannelAt(index).parameter));
     }
 
-    lv_obj_t* connection_tab = button(
+    button(
         root, "CONNECTION", 8, 0, 370, 40, raceChronoEvent,
         ShowConnection, !racechrono_channels_tab_);
-    lv_obj_t* channels_tab = button(
+    button(
         root, "CHANNELS", 390, 0, 370, 40, raceChronoEvent,
         ShowChannels, racechrono_channels_tab_);
-    lv_obj_set_style_border_color(connection_tab,
-        racechrono_channels_tab_ ? UiTheme::border() : UiTheme::accent(), 0);
-    lv_obj_set_style_border_color(channels_tab,
-        racechrono_channels_tab_ ? UiTheme::accent() : UiTheme::border(), 0);
 
     lv_obj_t* content = framedPanel(root, 8, 50, 752, 286);
     if (!racechrono_channels_tab_) {
