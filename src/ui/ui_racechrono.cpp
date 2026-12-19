@@ -112,12 +112,7 @@ void Ui::createRaceChronoSettings(lv_obj_t* root) {
         racechrono_enabled_ = lv_switch_create(content);
         lv_obj_set_pos(racechrono_enabled_, 670, 5);
         lv_obj_set_size(racechrono_enabled_, 64, 32);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::border(),
-                                  LV_PART_MAIN);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::accent(),
-                                  LV_PART_INDICATOR | LV_STATE_CHECKED);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::text(),
-                                  LV_PART_KNOB);
+        switchStyle(racechrono_enabled_);
         if (settings.racechrono.enabled)
             lv_obj_add_state(racechrono_enabled_, LV_STATE_CHECKED);
         lv_obj_add_event_cb(racechrono_enabled_, raceChronoEvent,

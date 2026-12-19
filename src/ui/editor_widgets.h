@@ -7,12 +7,25 @@ inline lv_obj_t* label(lv_obj_t* parent,const char* text,int x,int y,
     auto* o=lv_label_create(parent);lv_label_set_text(o,text);lv_obj_set_pos(o,x,y);
     lv_obj_set_style_text_font(o,font,0);lv_obj_set_style_text_color(o,color,0);return o;
 }
+inline void switchStyle(lv_obj_t* o) {
+    lv_obj_set_style_bg_color(o,UiTheme::border(),LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o,UiTheme::accent(),LV_PART_INDICATOR|LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(o,UiTheme::text(),LV_PART_KNOB);
+    lv_obj_set_style_shadow_width(o,0,LV_PART_KNOB);
+}
+inline void buttonStyle(lv_obj_t* o,bool accent=false) {
+    lv_obj_set_style_bg_color(o,accent?UiTheme::accent():UiTheme::panel(),0);
+    lv_obj_set_style_bg_color(o,lv_color_mix(UiTheme::accent(),UiTheme::panel(),76),LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(o,accent?UiTheme::accent():UiTheme::border(),0);
+    lv_obj_set_style_border_width(o,1,0);
+    lv_obj_set_style_shadow_width(o,0,0);
+    lv_obj_set_style_radius(o,9,0);
+    lv_obj_set_style_text_color(o,accent?UiTheme::background():UiTheme::text(),0);
+}
 inline lv_obj_t* button(lv_obj_t* parent,const char* text,int x,int y,int w,int h,
     lv_event_cb_t cb,intptr_t action=0,bool accent=false) {
     auto* o=lv_btn_create(parent);lv_obj_set_pos(o,x,y);lv_obj_set_size(o,w,h);
-    lv_obj_set_style_bg_color(o,accent ? UiTheme::accent():UiTheme::panel(),0);
-    lv_obj_set_style_border_color(o,UiTheme::border(),0);lv_obj_set_style_border_width(o,1,0);
-    lv_obj_set_style_shadow_width(o,0,0);lv_obj_set_style_radius(o,5,0);
+    buttonStyle(o,accent);
     if(cb)lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,reinterpret_cast<void*>(action));
     auto* t=label(o,text,0,0);lv_obj_set_style_text_color(t,accent ? UiTheme::background():UiTheme::text(),0);lv_obj_center(t);return o;
 }
@@ -31,7 +44,7 @@ inline void dropdownPopup(lv_event_t* e) {
 inline void darkDropdown(lv_obj_t* o) {
     lv_obj_set_style_bg_color(o,UiTheme::panel(),0);lv_obj_set_style_text_color(o,UiTheme::text(),0);
     lv_obj_set_style_border_color(o,UiTheme::border(),0);lv_obj_set_style_border_width(o,1,0);
-    lv_obj_set_style_radius(o,5,0);lv_obj_add_event_cb(o,dropdownPopup,LV_EVENT_CLICKED,nullptr);
+    lv_obj_set_style_radius(o,9,0);lv_obj_set_style_shadow_width(o,0,0);lv_obj_add_event_cb(o,dropdownPopup,LV_EVENT_CLICKED,nullptr);
 }
 inline void darkCheckbox(lv_obj_t* o) {
     lv_obj_set_style_text_color(o,UiTheme::text(),0);lv_obj_set_style_text_font(o,&lv_font_montserrat_14,0);

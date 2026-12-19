@@ -65,6 +65,7 @@ lv_obj_t* dropdown(lv_obj_t* parent, int x, int y, int w, const char* options, u
 
 lv_obj_t* toggle(lv_obj_t* parent, int x, int y, bool on, lv_event_cb_t callback, intptr_t action) {
     lv_obj_t* o = lv_switch_create(parent);
+    switchStyle(o);
     lv_obj_set_pos(o, x, y + 6);
     lv_obj_set_size(o, 64, 32);
     if (on) lv_obj_add_state(o, LV_STATE_CHECKED);

@@ -24,6 +24,7 @@ void Ui::createShiftSettings(lv_obj_t* parent) {
     for(int i=0;i<4;i++) {
         const int y=76+i*52;label(parent,labels[i],14,y+8,&lv_font_montserrat_12,UiTheme::muted());
         *sliders[i]=lv_slider_create(parent);lv_obj_set_pos(*sliders[i],184,y+16);lv_obj_set_size(*sliders[i],370,14);
+        lv_obj_set_style_bg_color(*sliders[i],UiTheme::border(),LV_PART_MAIN);
         lv_obj_set_style_bg_color(*sliders[i],UiTheme::accent(),LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(*sliders[i],UiTheme::accent(),LV_PART_KNOB);
         lv_slider_set_range(*sliders[i],i==0 ? 100:0,10000);lv_slider_set_value(*sliders[i],initial[i],LV_ANIM_OFF);
@@ -33,7 +34,7 @@ void Ui::createShiftSettings(lv_obj_t* parent) {
         *values[i]=lv_obj_get_child(value,0);
     }
     label(parent,"FLASH ENABLED",14,322,&lv_font_montserrat_12,UiTheme::muted());
-    shift_flash_enabled_=lv_switch_create(parent);lv_obj_set_pos(shift_flash_enabled_,146,314);
+    shift_flash_enabled_=lv_switch_create(parent);switchStyle(shift_flash_enabled_);lv_obj_set_pos(shift_flash_enabled_,146,310);lv_obj_set_size(shift_flash_enabled_,64,32);
     if(settings.shift.flash_enabled)lv_obj_add_state(shift_flash_enabled_,LV_STATE_CHECKED);
     lv_obj_add_event_cb(shift_flash_enabled_,settingsEvent,LV_EVENT_VALUE_CHANGED,reinterpret_cast<void*>(ShiftFlashEnabledChanged));
     label(parent,"4 Hz full-bar red blink above FLASH FROM",220,320,&lv_font_montserrat_12,UiTheme::muted());

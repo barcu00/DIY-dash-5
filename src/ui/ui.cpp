@@ -38,6 +38,7 @@ lv_obj_t* makeButton(lv_obj_t* parent, const char* text, int x, int y,
                      int width, int height, lv_event_cb_t callback,
                      void* user_data = nullptr) {
     lv_obj_t* button = lv_btn_create(parent);
+    EditorWidgets::buttonStyle(button);
     lv_obj_set_pos(button, x, y); lv_obj_set_size(button, width, height);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
     lv_obj_t* caption = lv_label_create(button); lv_label_set_text(caption, text);
@@ -48,6 +49,13 @@ lv_obj_t* makeSpinbox(lv_obj_t* parent, int x, int y, int width,
                       uint8_t digits, uint8_t separator = 0U) {
     lv_obj_t* box = lv_spinbox_create(parent);
     lv_obj_set_pos(box, x, y); lv_obj_set_size(box, width, 38);
+    lv_obj_set_style_bg_color(box,UiTheme::panel(),0);
+    lv_obj_set_style_text_color(box,UiTheme::text(),0);
+    lv_obj_set_style_border_color(box,UiTheme::border(),0);
+    lv_obj_set_style_border_width(box,1,0);
+    lv_obj_set_style_radius(box,9,0);
+    lv_obj_set_style_bg_color(box,UiTheme::accent(),LV_PART_CURSOR);
+    lv_obj_set_style_text_color(box,UiTheme::background(),LV_PART_CURSOR);
     lv_spinbox_set_range(box, minimum, maximum);
     lv_spinbox_set_digit_format(box, digits, separator);
     lv_spinbox_set_value(box, value); return box;
@@ -251,11 +259,15 @@ void Ui::showSettings(SettingsCategory category) {
         settings_back_ = category == SettingsCategory::CustomProfile || category == SettingsCategory::CanMapping ||
             category == SettingsCategory::Sources || category == SettingsCategory::Monitor ||
             category == SettingsCategory::Odometer
-            ? makeButton(settings_, "< BACK", 20, 18, 120, 38, settingsCategoryEvent,
+            ? makeButton(settings_, "< BACK", 20, 10, 124, 46, settingsCategoryEvent,
                          reinterpret_cast<void*>(static_cast<intptr_t>(category==SettingsCategory::Odometer ? SettingsCategory::Units : SettingsCategory::DataCan)))
-            : makeButton(settings_, "< BACK", 20, 18, 120, 38,
+            : makeButton(settings_, "< BACK", 20, 10, 124, 46,
                          category == SettingsCategory::RaceChrono
                              ? raceChronoBackEvent : settingsBackEvent);
+    }
+    if(settings_back_) {
+        lv_obj_set_style_text_color(settings_back_,UiTheme::accent(),0);
+        lv_obj_set_style_border_color(settings_back_,UiTheme::accent(),0);
     }
     if (category == SettingsCategory::Home) createSettingsHome(panel);
     if (category == SettingsCategory::Display) createDisplaySettings(panel);
@@ -343,6 +355,7 @@ void Ui::createDisplaySettings(lv_obj_t* panel) {
     brightness_slider_ = lv_slider_create(panel);
     lv_obj_set_pos(brightness_slider_, 164, 21);
     lv_obj_set_size(brightness_slider_, 480, 20);
+    lv_obj_set_style_bg_color(brightness_slider_,UiTheme::border(),LV_PART_MAIN);
     lv_obj_set_style_bg_color(brightness_slider_,UiTheme::accent(),LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(brightness_slider_,UiTheme::accent(),LV_PART_KNOB);
     lv_slider_set_range(brightness_slider_, 20, 100);
@@ -427,6 +440,7 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     makeLabel(panel, "SOURCE", 24, 26, &lv_font_montserrat_12,
               UiTheme::muted());
     source_dropdown_ = lv_dropdown_create(panel);
+    EditorWidgets::darkDropdown(source_dropdown_);
     lv_obj_set_pos(source_dropdown_, 24, 48);
     lv_obj_set_size(source_dropdown_, 160, 44);
     lv_dropdown_set_options(source_dropdown_, "DEMO\nCAN");
@@ -444,11 +458,14 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     char summary[112];
     std::snprintf(summary,sizeof(summary),"%s  /  %s%s",chassis ? chassis->name : "OFF",
                   ecu ? ecu->name : "OFF",ecu && ecu->uds ? "  TX" : "");
-    makeLabel(panel,summary,120,105,&lv_font_montserrat_12,UiTheme::muted());
+    auto* profiles=makeLabel(panel,summary,110,105,&lv_font_montserrat_12,UiTheme::text());
+    lv_obj_set_width(profiles,470);
+    lv_label_set_long_mode(profiles,LV_LABEL_LONG_DOT);
 
     makeLabel(panel, "BITRATE", 392, 26, &lv_font_montserrat_12,
               UiTheme::muted());
     bitrate_dropdown_ = lv_dropdown_create(panel);
+    EditorWidgets::darkDropdown(bitrate_dropdown_);
     lv_obj_set_pos(bitrate_dropdown_, 392, 48);
     lv_obj_set_size(bitrate_dropdown_, 180, 44);
     lv_dropdown_set_options(bitrate_dropdown_,
@@ -474,6 +491,7 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
     makeLabel(panel, "CAN ACK", 24, 112, &lv_font_montserrat_12,
               UiTheme::muted());
     lv_obj_t* ack = lv_switch_create(panel);
+    EditorWidgets::switchStyle(ack);
     lv_obj_set_pos(ack, 24, 132);
     lv_obj_set_size(ack, 64, 32);
     if (settings.can_ack) lv_obj_add_state(ack, LV_STATE_CHECKED);
@@ -481,13 +499,18 @@ void Ui::createDataCanSettings(lv_obj_t* panel) {
                         reinterpret_cast<void*>(CanAckChanged));
     makeLabel(panel, "Only when the ECU is alone on the bus (bench, ECU-only harness)",
               100, 140, &lv_font_montserrat_12, UiTheme::muted());
-    settings_status_ = makeLabel(panel, "", 24, 184,
+    auto* statusBox=EditorWidgets::panel(panel,12,175,744,96);
+    lv_obj_set_style_bg_color(statusBox,UiTheme::panel(),0);
+    lv_obj_set_style_border_color(statusBox,UiTheme::border(),0);
+    lv_obj_set_style_border_width(statusBox,1,0);
+    lv_obj_set_style_radius(statusBox,10,0);
+    settings_status_ = makeLabel(panel, "", 26, 186,
                                  &lv_font_montserrat_14, UiTheme::muted());
-    makeButton(panel, "MONITOR", 24, 264, 220, 52, settingsCategoryEvent,
+    makeButton(panel, "MONITOR", 24, 280, 220, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Monitor)));
-    makeButton(panel, "CAN RX IDs", 274, 264, 220, 52, settingsCategoryEvent,
+    makeButton(panel, "CAN RX IDs", 274, 280, 220, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CanMapping)));
-    makeButton(panel, "CUSTOM PROFILE", 524, 264, 220, 52, settingsCategoryEvent,
+    makeButton(panel, "CUSTOM PROFILE", 524, 280, 220, 52, settingsCategoryEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::CustomProfile)));
 
 }
@@ -498,6 +521,7 @@ void Ui::createSources(lv_obj_t* panel) {
     auto dropdown=[panel](const char* title,int x,int y,const char* options,int selected,intptr_t code) {
         makeLabel(panel,title,x,y,&lv_font_montserrat_12,UiTheme::muted());
         auto* d=lv_dropdown_create(panel);
+        EditorWidgets::darkDropdown(d);
         lv_obj_set_pos(d,x,y+20); lv_obj_set_size(d,346,48);
         lv_dropdown_set_options(d,options); lv_dropdown_set_selected(d,selected);
         lv_obj_add_event_cb(d,sourceEvent,LV_EVENT_VALUE_CHANGED,reinterpret_cast<void*>(code));
@@ -715,19 +739,21 @@ void Ui::createUnitSettings(lv_obj_t* panel) {
         static_cast<uint16_t>(settings.units.speed),
         static_cast<uint16_t>(settings.units.mixture)};
     for (int index = 0; index < 4; ++index) {
-        const int x = 18 + index * 188;
-        makeLabel(panel, labels[index], x, 56, &lv_font_montserrat_12,
+        const int x = 14 + (index%2) * 384;
+        const int y = 12 + (index/2) * 96;
+        makeLabel(panel, labels[index], x, y, &lv_font_montserrat_12,
                   UiTheme::muted());
         *dropdowns[index] = lv_dropdown_create(panel);
-        lv_obj_set_pos(*dropdowns[index], x, 84);
-        lv_obj_set_size(*dropdowns[index], 170, 48);
+        EditorWidgets::darkDropdown(*dropdowns[index]);
+        lv_obj_set_pos(*dropdowns[index], x, y+22);
+        lv_obj_set_size(*dropdowns[index], 356, 54);
         lv_dropdown_set_options(*dropdowns[index], options[index]);
         lv_dropdown_set_selected(*dropdowns[index], selected[index]);
         lv_obj_add_event_cb(*dropdowns[index], settingsEvent,
                             LV_EVENT_VALUE_CHANGED,
                             reinterpret_cast<void*>(UnitsChanged));
     }
-    makeSettingsCard(panel,"ODOMETER & TRIP  >",228,264,312,58,settingsCategoryEvent,
+    makeSettingsCard(panel,"ODOMETER & TRIP  >",14,260,740,68,settingsCategoryEvent,
                      reinterpret_cast<void*>(static_cast<intptr_t>(SettingsCategory::Odometer)));
     makeLabel(panel, "Unit changes apply to DASH, TRACK and warnings", 170, 210,
               &lv_font_montserrat_14, UiTheme::muted());
@@ -742,6 +768,7 @@ void Ui::createLayoutSettings(lv_obj_t* panel) {
     track_layout_dropdown_ = lv_dropdown_create(panel);
     const std::array<lv_obj_t*, 2> selectors{dash_layout_dropdown_, track_layout_dropdown_};
     for (std::size_t i = 0; i < selectors.size(); ++i) {
+        EditorWidgets::darkDropdown(selectors[i]);
         lv_obj_set_pos(selectors[i], i == 0 ? 72 : 454, 0);
         lv_obj_set_size(selectors[i], 298, 38);
         lv_dropdown_set_options(selectors[i], options);
@@ -750,10 +777,14 @@ void Ui::createLayoutSettings(lv_obj_t* panel) {
         lv_obj_add_event_cb(selectors[i], settingsEvent, LV_EVENT_VALUE_CHANGED,
             reinterpret_cast<void*>(LayoutPresetChanged));
     }
-    makeButton(panel, "DASH TILES", 12, 44, 120, 36, layoutSelectEvent,
+    auto* dashTab=makeButton(panel, "DASH TILES", 12, 45, 364, 40, layoutSelectEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(PageId::Dash)));
-    makeButton(panel, "TRACK TILES", 140, 44, 128, 36, layoutSelectEvent,
+    auto* trackTab=makeButton(panel, "TRACK TILES", 388, 45, 364, 40, layoutSelectEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(PageId::Track)));
+    auto* selectedTab=settings_flow_.layout()==PageId::Dash?dashTab:trackTab;
+    lv_obj_set_style_text_color(selectedTab,UiTheme::accent(),0);
+    lv_obj_set_style_border_color(selectedTab,UiTheme::accent(),0);
+    lv_obj_set_style_bg_color(selectedTab,lv_color_mix(UiTheme::accent(),UiTheme::panel(),24),0);
     const auto tiles = activeTiles(settings, settings_flow_.layout());
     const std::size_t count = tiles.size();
     settings_flow_.setLayoutTileCount(count);
@@ -764,16 +795,24 @@ void Ui::createLayoutSettings(lv_obj_t* panel) {
         const std::size_t slot = first + index;
         const TileConfig& tile = tiles[slot];
         char text[80];
-        std::snprintf(text, sizeof(text), "SLOT %u  %s  %s",
-                      static_cast<unsigned>(slot + 1U),
-                      parameterDescriptor(tile.parameter).name,
-                      tile.visible ? "VISIBLE" : "HIDDEN");
+        std::snprintf(text,sizeof text,"%02u",unsigned(slot+1));
         const int column = static_cast<int>(index % 2U);
         const int row = static_cast<int>(index / 2U);
         lv_obj_t* button = makeSettingsCard(
             panel, text, 12 + column * 376, 92 + row * 58, 364, 50,
             layoutSlotEvent, reinterpret_cast<void*>(slot));
-        layout_labels_[index] = lv_obj_get_child(button, 0);
+        lv_obj_set_style_pad_all(button,0,0);
+        auto* number=lv_obj_get_child(button,0);
+        lv_obj_set_width(number,34);
+        lv_obj_align(number,LV_ALIGN_LEFT_MID,6,0);
+        lv_obj_set_style_text_color(number,UiTheme::accent(),0);
+        auto* name=makeLabel(button,parameterDescriptor(tile.parameter).name,48,15,
+                             &lv_font_montserrat_14,tile.visible?UiTheme::text():UiTheme::muted());
+        lv_obj_set_width(name,228);
+        lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
+        makeLabel(button,tile.visible?"VISIBLE":"HIDDEN",288,16,&lv_font_montserrat_12,
+                  tile.visible?UiTheme::accent():UiTheme::muted());
+        layout_labels_[index]=name;
         layout_slots_[index] = slot;
     }
     lv_obj_t* previous = makeButton(
@@ -796,8 +835,16 @@ void Ui::createLayoutSettings(lv_obj_t* panel) {
 
 void Ui::createSystemSettings(lv_obj_t* panel) {
     const AppConfig& settings = settingsConfig();
+    for(int y:{4,144}) {
+        auto* group=EditorWidgets::panel(panel,8,y,752,y==4?130:92);
+        lv_obj_set_style_bg_color(group,UiTheme::panel(),0);
+        lv_obj_set_style_border_color(group,UiTheme::border(),0);
+        lv_obj_set_style_border_width(group,1,0);
+        lv_obj_set_style_radius(group,10,0);
+    }
     warning_sound_ = lv_checkbox_create(panel);
-    lv_obj_set_pos(warning_sound_, 24, 174);
+    EditorWidgets::darkCheckbox(warning_sound_);
+    lv_obj_set_pos(warning_sound_, 24, 160);
     lv_checkbox_set_text(warning_sound_, "WARNING SOUND");
     if (settings.warning_sound_enabled)
         lv_obj_add_state(warning_sound_, LV_STATE_CHECKED);
@@ -807,7 +854,7 @@ void Ui::createSystemSettings(lv_obj_t* panel) {
               currentHardwareProfile().has_do0_buzzer
                   ? "DO0 active buzzer | Startup test always enabled"
                   : "Buzzer unavailable on this board",
-              24, 210,
+              24, 201,
               &lv_font_montserrat_12, UiTheme::muted());
     makeLabel(panel,"DIY DASH   /   800 x 480",24,26,&lv_font_montserrat_20,UiTheme::accent());
     makeLabel(panel,"Firmware build  " __DATE__ "  " __TIME__,24,72,&lv_font_montserrat_14,UiTheme::text());
@@ -818,10 +865,12 @@ void Ui::createSystemSettings(lv_obj_t* panel) {
     makeButton(panel, "RESET TRACK", 274, 248, 220, 58, settingsResetEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(
                    SettingsResetTarget::TrackLayout)));
-    makeButton(panel, "FACTORY RESET", 524, 248, 220, 58,
+    auto* factory=makeButton(panel, "FACTORY RESET", 524, 248, 220, 58,
                settingsResetEvent,
                reinterpret_cast<void*>(static_cast<intptr_t>(
                    SettingsResetTarget::Factory)));
+    lv_obj_set_style_border_color(factory,UiTheme::red(),0);
+    lv_obj_set_style_text_color(factory,UiTheme::red(),0);
 #if defined(DIY_DASH_WIFI)
     addConfigButton(panel);
 #endif

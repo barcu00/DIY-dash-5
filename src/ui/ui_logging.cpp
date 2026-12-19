@@ -130,6 +130,7 @@ void Ui::renderLoggingMain() {
 
     lv_obj_t* automatic = card(page.panel, 0, 132, 768, 140, "AUTO START");
     page.auto_switch = lv_switch_create(automatic);
+    switchStyle(page.auto_switch);
     lv_obj_set_pos(page.auto_switch, 16, 40);
     lv_obj_set_size(page.auto_switch, 64, 32);
     if (settings.auto_start) lv_obj_add_state(page.auto_switch, LV_STATE_CHECKED);

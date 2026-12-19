@@ -37,6 +37,13 @@ with sync_playwright() as pw:
     t=compare('track',b)
     tap(680,453)
     s=compare('settings',t)
+    for name,x,y in [('layouts',580,104),('rpm',580,194),('race',580,278),
+                     ('units',170,365),('system',580,365)]:
+        tap(x,y)
+        menu=compare(name,s)
+        assert delta(menu,s)>5000
+        tap(72,35)
+        assert delta(s,snap(name+'-back'))<5000
     tap(170,104)
     theme=compare('theme',s)
     assert delta(theme,s)>5000
@@ -46,7 +53,7 @@ with sync_playwright() as pw:
     tap(300,134)
     u=compare('sources',d)
     tap(72,35)
-    tap(140,357)
+    tap(140,372)
     m=compare('monitor',d)
     tap(72,35)
     tap(130,453)
@@ -75,6 +82,7 @@ with sync_playwright() as pw:
     wait('ctl(6)>0')
     page.click('#rec')
     wait('ctl(9)')
+    snap('recording')
     page.wait_for_timeout(900)
     page.click('#rec')
     wait('!ctl(9) && window.csv.trim().split("\\n").length>2')
