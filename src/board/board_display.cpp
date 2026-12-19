@@ -29,6 +29,13 @@ bool BoardDisplay::beginBuzzer() {
     return buzzer_ready_;
 }
 
+bool BoardDisplay::enableSdCard() {
+    auto* adapter = board_ ? board_->getIO_Expander() : nullptr;
+    auto* expander = adapter ? adapter->getBase() : nullptr;
+    return expander && expander->pinMode(4, OUTPUT) &&
+           expander->digitalWrite(4, LOW);
+}
+
 void BoardDisplay::setBuzzer(bool on) {
     if (!buzzer_ready_ || on == buzzer_on_) return;
     if (board_->getIO_Expander()->getBase()->digitalWrite(8, on ? LOW : HIGH))
@@ -47,6 +54,10 @@ bool BoardDisplay::begin() {
                   ESP_ARDUINO_VERSION_STR);
     Serial.printf("[DIY Dash] PSRAM: %u bytes\n", static_cast<unsigned>(ESP.getPsramSize()));
     Serial.printf("[DIY Dash] Flash: %u bytes\n", static_cast<unsigned>(ESP.getFlashChipSize()));
+    Serial.printf("[DIY Dash] Internal RAM free=%u largest=%u DMA free=%u\n",
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));
     if (ESP.getPsramSize() == 0U) {
         Serial.println("[DIY Dash] WARNING: PSRAM not detected");
     }
@@ -120,7 +131,7 @@ bool BoardDisplay::begin() {
     std::memset(draw_buf_2_,0,buffer_bytes);
     // LVGL must start drawing into the buffer not currently scanned by LCD.
     vsync_sem_=xSemaphoreCreateBinary();
-    if (!vsync_sem_ || !lcd_->attachRefreshFinishCallback(refreshCallback,this) ||
+    if (!vsync_sem_ || !lcd_->attachRefreshFinishCallback(refreshCallback,vsync_sem_) ||
         !lcd_->switchFrameBufferTo(draw_buf_2_)) {
         Serial.println("[DIY Dash] ERROR: RGB VSYNC initialization failed");
         return false;
@@ -276,10 +287,12 @@ void BoardDisplay::flushCallback(lv_disp_drv_t* drv, const lv_area_t* area, lv_c
     lv_disp_flush_ready(drv);
 }
 
+// The argument is the semaphore itself: the App (and this object) live in
+// PSRAM, and the interrupt must not depend on reading it.
 bool IRAM_ATTR BoardDisplay::refreshCallback(void* arg) {
-    auto* self=static_cast<BoardDisplay*>(arg);
+    auto semaphore=static_cast<SemaphoreHandle_t>(arg);
     BaseType_t wake=pdFALSE;
-    if(self && self->vsync_sem_)xSemaphoreGiveFromISR(self->vsync_sem_,&wake);
+    if(semaphore)xSemaphoreGiveFromISR(semaphore,&wake);
     return wake==pdTRUE;
 }
 void BoardDisplay::monitorCallback(lv_disp_drv_t* drv,uint32_t time_ms,uint32_t) {

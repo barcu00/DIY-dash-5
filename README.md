@@ -56,10 +56,14 @@ RaceChrono now uses a 64 × 32 switch and separate status lines, including
 
 ## Interface preview
 
-### Development: six selectable layouts
+### Development: original selectable layouts
 
 The `dashboard-dev` branch adds **Classic DASH, Classic TRACK, Analog Style,
-Side Gear, Strip Style, and Modern Motorsport**. This is newer than the published v0.2.1 BIN above;
+Side Gear, and Strip Style**; newer builds add OEM Sport, Track Focus,
+Endurance, Analog Classic, and Analog Twin (Modern Motorsport was removed in
+configuration schema 12). In SETTINGS the layouts are now named FULL GRID,
+TRACK GRID, DIAL + ROWS, GEAR LEFT, ARC STRIP, ROAD SPORT, LAP TIMER,
+ENDURANCE, GAUGES and TWIN DIALS (same order as the names above). This is newer than the published v0.2.1 BIN above;
 it is not yet a released firmware.
 
 In `SETTINGS > LAYOUTS`, assign any preset independently to DASH and TRACK.
@@ -69,7 +73,7 @@ steps and does not change shift-light thresholds. Changes save on screen exit.
 Hidden tiles compact within their group; holding a tile opens the existing
 full-screen editor. Navigation includes gauge, checkered flag, and gear icons.
 
-The six development layouts below are **real production-view LVGL 8.4
+The development layouts below are **real production-view LVGL 8.4
 framebuffer captures**, rendered on GitHub with the firmware's TileView,
 RpmScaleView, ShiftLightView and navigation code. No UI reconstruction is used.
 Black panels, condensed white digits, fine blue-grey frames and cyan navigation
@@ -78,8 +82,7 @@ white rectangular index and a configurable center tile (RPM by default).
 Hold the center tile to choose a parameter, visibility and warning settings;
 the ring and index always remain RPM-driven. At the flash threshold, the entire
 segmented ring flashes red/dim at 4 Hz while the index remains white.
-Modern Motorsport E adds a continuous
-upper semicircle with dim future zones and a white progress cap. Side Gear
+Side Gear
 shares one RPM/speed frame; Strip uses identical upright rectangular blocks without a logo.
 Tile rails and frames are neutral grey, compact-row labels and values are optically centered, and
 scale labels always use whole thousands. Physical performance still needs board testing.
@@ -88,21 +91,19 @@ scale labels always use whole thousands. Physical performance still needs board 
 | --- | --- | --- |
 | ![Analog Style](docs/ui/screenshots/firmware-analog-style.png) | ![Side Gear](docs/ui/screenshots/firmware-side-gear.png) | ![Strip Style](docs/ui/screenshots/firmware-strip-style.png) |
 
-![Modern Motorsport E](docs/ui/screenshots/firmware-modern-motorsport.png)
-
 | DASH | TRACK |
 | --- | --- |
 | ![DIY Dash dashboard](docs/ui/screenshots/firmware-classic-dash.png) | ![DIY Dash track screen](docs/ui/screenshots/firmware-classic-track.png) |
 
 The [production preview workflow](.github/workflows/production-view-previews.yml)
-checks 27 scenes, including flags, warning borders, 6000/7500/10000 RPM, red flash
+checks 18 scenes, including flags, warning borders, 6000/7500/10000 RPM, red flash
 phases and unavailable captions. It compares incremental redraws against full
-framebuffers for Analog, Side Gear, Strip and Modern Motorsport, including small
+framebuffers for Analog, Side Gear and Strip, including small
 RPM changes and validity transitions. Its artifacts provide all captured scenes.
 Configuration schema v8 migrates v6/v7 settings while retaining the original
 layout banks and warning-sound preference; the new layout starts with its own defaults.
 The display now uses two complete RGB framebuffers with VSYNC-controlled swaps,
-a 512 KiB LVGL pool in PSRAM, and bounded Modern Motorsport flash redraws.
+and a 512 KiB LVGL pool in PSRAM.
 Returning from settings or a successful tile save prepares the destination
 layout and current values before displaying it, avoiding a stale first frame.
 See [UI transition and Analog validation](docs/ui/ui-transition-validation.md)
@@ -156,7 +157,7 @@ The real layout captures and earlier geometry previews are available in
 
 The development firmware advertises as **`DIY DASH RC`** and implements the
 RaceChrono DIY Monitor service `0x1FF8`. Enable it under
-`SETTINGS > DATA & CAN > RACECHRONO`; the full-screen `CONNECTION` and
+`SETTINGS > RACECHRONO`; the full-screen `CONNECTION` and
 `CHANNELS` pages show live BLE/GPS state and all 33 supplemental channels.
 **CAN / DEMO remains active** while RaceChrono adds lap time, live delta,
 comparison/reference time, sector, GPS, satellite, accuracy, position, and
@@ -314,6 +315,17 @@ flags show `UNAVAILABLE` and never retain the active color.
 
 ## CAN profiles
 
+Open **Settings → Data & CAN → Sources** to pair a chassis with a passive
+ECU stream on the same bus. Select **Monitor** for frame rates and active
+channels. The [connection guide](docs/bmw-can.md) explains priorities,
+tile source selection, shared stock frames and diagnostic restrictions.
+
+Open **Settings → Data & CAN → CAN RX IDs** to shift incoming broadcast
+IDs in hexadecimal, disable a frame or restore defaults. In **Web Config →
+Engine → Advanced** you can also enter a base ID for supported streams and
+pin individual receive IDs. See [BMW source audit and mapping examples](docs/bmw-can.md).
+OBD profiles send requests. Select the matching ECU only.
+
 | Profile | Status | Default bitrate | Implemented scope |
 | --- | --- | ---: | --- |
 | ECUMaster EMU Black | Verified | 1000 kbit/s | Official `0x600–0x607` stream, numeric data and documented states |
@@ -324,8 +336,17 @@ flags show `UNAVAILABLE` and never retain the active color.
 | BMW MS43 Stock | Verified | 500 kbit/s | Stock `0x316`, `0x329`, and `0x545` powertrain frames and verified states |
 | Link Generic Dash | Experimental | 1000 kbit/s | Generic Dash frame `0x3E8`; ECU transmission must be configured |
 | PSA Citroën C2 VTS engine | Experimental | 500 kbit/s | HS.IS `0x208` and `0x488`; RPM, TPS, CLT, oil and intake temperature |
+| BMW E46 / E39 CAN11h | Experimental | 500 kbit/s | RPM, temperatures, throttle, pressure and flags |
+| BMW E9x / E8x BN2000 | Experimental | 500 kbit/s | RPM, pedal, temperatures, barometric pressure, engine status, road and wheel speeds |
+| BMW DDE6 M57, DDE7.3 N57 E90, MSD80, MSS60 S65, MSV70, MSV80 OBD | Experimental | 500 kbit/s | **Transmits.** Six separate profiles using trial individual identifier reads |
+| BMW MG1 B58 OBD | Experimental | 500 kbit/s | **Transmits.** Dynamic DID 0xF300, 16 channels |
+| BMW F BN2020 RPM A5 | Experimental | 500 kbit/s | Actual RPM from 0x0A5, shift advice from 0x0F3 |
+| BMW F30 Petrol | Experimental | 500 kbit/s | F-series PT-CAN `0x0D9`, `0x0F3`, `0x1A1`, `0x281`, `0x3F9`, `0x3FB`; tap behind the gateway, not OBD |
+| BMW F30 Diesel | Experimental | 500 kbit/s | Same frames as F30 Petrol, RPM limited to 6000 |
+| BMW Diesel OBD DDE7 | Experimental | 500 kbit/s | **Transmits.** UDS polling through the OBD socket (N47/N57/B47): RPM, MAP, boost target, baro, IAT, EGT, rail pressure, pedal, MAF, speed, coolant |
+| BMW N55 OBD MEVD17 | Experimental | 500 kbit/s | **Transmits.** UDS polling through the OBD socket: RPM, IAT, MAP, lambda, baro, boost target, EGT, fuel pressure, pedal, gear, ignition, MAF, speed, throttle |
 
-The BMW profile is stock and passive. It does not require an OLM or K-line
+The BMW MS43 Stock profile is passive. It does not require an OLM or K-line
 patch and does not use a custom `0x33C` stream. The PSA profile uses engine CAN
 only and intentionally excludes VAN, diagnostics, ABS, and uncertain signals.
 

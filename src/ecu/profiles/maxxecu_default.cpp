@@ -114,4 +114,4 @@ const CanProfile kMaxxEcuDefaultProfile{
     CanProfileVerification::Verified, 500000U,
     "https://www.maxxecu.com/webhelp/can-default_maxxecu_protocol.html",
     "protocol 1.3; 2020-09-29", "11-bit little-endian default output",
-    kFrames, sizeof(kFrames) / sizeof(kFrames[0])};
+    kFrames, sizeof(kFrames) / sizeof(kFrames[0]), nullptr, 0x520};

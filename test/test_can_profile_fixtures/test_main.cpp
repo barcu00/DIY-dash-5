@@ -4,6 +4,8 @@
 
 #include "ecu/can_profile_registry.h"
 #include "ecu/ecu_can_decoder.h"
+#include "ecu/can_pair.h"
+#include "ecu/can_monitor.h"
 
 namespace {
 void assertValue(const VehicleState& state, ParameterId parameter,
@@ -21,6 +23,114 @@ VehicleState decode(const char* profile_id, const CanFrame& frame) {
     return state;
 }
 }  // namespace
+
+void test_dual_sources_and_monitor() {
+    auto c = AppConfig::defaults();
+    std::strcpy(c.bus.chassis.data(), "bmw_e90_can");
+    std::strcpy(c.can.profile_id.data(), "ecumaster_emu_black");
+    c.bus.mode = 1;
+    CanPair pair;
+    TEST_ASSERT_NULL(pair.configure(c));
+    TEST_ASSERT_NOT_NULL(pair.profile());
+    CanFrame a{0xaa,8,{0,0,0,0,0xe0,0x2e},false,false};
+    CanFrame b{0x600,8,{0x40,0x1f,100,25,250,0,0,0},false,false};
+    VehicleState merged;
+    TEST_ASSERT_EQUAL(1, pair.accept(a, 100));
+    TEST_ASSERT_EQUAL(2, pair.accept(b, 101));
+    pair.merge(102, merged);
+    assertValue(merged, ParameterId::Rpm, 3000);
+    assertValue(pair.ecu, ParameterId::Rpm, 8000);
+    assertValue(merged, ParameterId::Map, 2.5);
+    c.bus.priority = 2;
+    TEST_ASSERT_NULL(pair.configure(c));
+    pair.accept(a, 100); pair.accept(b, 101);
+    pair.merge(102, merged);
+    assertValue(merged, ParameterId::Rpm, 8000);
+    pair.accept(a, 2400);
+    pair.merge(2400, merged);
+    assertValue(merged, ParameterId::Rpm, 3000);
+    TEST_ASSERT_FALSE(pair.ecu.get(ParameterId::Rpm).valid);
+    c.mapping.offset = 0xaa - 0x600;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    c.mapping = {};
+    c.can.bitrate = 1000000;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    c.can.bitrate = 500000;
+    std::strcpy(c.can.profile_id.data(), "bmw_b58_obd");
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    c.bus.mode = 3;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    std::strcpy(c.bus.chassis.data(), "none");
+    TEST_ASSERT_NULL(pair.configure(c));
+    c.bus.mode=1;
+    std::strcpy(c.bus.chassis.data(),"bmw_e46_can");
+    std::strcpy(c.can.profile_id.data(),"bmw_ms43_stock");
+    TEST_ASSERT_NULL(pair.configure(c));
+    CanFrame stock{0x316,8,{0,0,0,0x4b},false,false};
+    TEST_ASSERT_EQUAL(4,pair.accept(stock,1));
+    assertValue(pair.chassis,ParameterId::Rpm,3000);
+    assertValue(pair.ecu,ParameterId::Rpm,3000);
+    c.mapping.offset=0x13;
+    TEST_ASSERT_NOT_NULL(pair.configure(c));
+    CanMonitor mon;
+    mon.observe(a, 1, 100);
+    mon.observe(a, 1, 110);
+    a.extended = true;
+    mon.observe(a, 0, 120);
+    TEST_ASSERT_EQUAL(2, mon.used);
+    TEST_ASSERT_EQUAL(2, mon.rows[0].count);
+    TEST_ASSERT_EQUAL(100, mon.rows[0].hz(125));
+    TEST_ASSERT_EQUAL(0, mon.rows[0].hz(3000));
+    a.extended = false;
+    for (unsigned t=3000; t<=3500; t+=50) {
+        mon.observe(a,1,t);
+        mon.observe(a,1,t);
+    }
+    TEST_ASSERT_EQUAL(40, mon.rows[0].hz(3500));
+}
+
+void test_mapping_and_bmw_chassis() {
+    const auto* p = CanProfileRegistry::find("ecumaster_emu_black");
+    EcuCanDecoder d(p);
+    CanIdMapping m{};
+    m.offset = 0x100;
+    TEST_ASSERT_TRUE(m.valid(p));
+    d.setMapping(m);
+    VehicleState state;
+    CanFrame f{0x700U, 8U, {0x40, 0x1f, 100, 25, 250, 0, 0, 0}, false, false};
+    TEST_ASSERT_TRUE(d.decode(f, state, 1));
+    assertValue(state, ParameterId::Rpm, 8000);
+    f.id = 0x600;
+    TEST_ASSERT_FALSE(d.decode(f, state, 2));
+    m.count = 1;
+    m.rules[0] = {0x600, 0x701};
+    TEST_ASSERT_TRUE(m.valid(p));  // 0x601 is absent from the source profile.
+    m.rules[0].target = 0x702;
+    TEST_ASSERT_FALSE(m.valid(p));
+    m.rules[0].target = CanIdMapping::Disabled;
+    d.setMapping(m);
+    f.id = 0x700;
+    TEST_ASSERT_FALSE(d.decode(f, state, 3));
+    m.rules[0].target = 0x123;
+    d.setMapping(m);
+    f.id = 0x123;
+    TEST_ASSERT_TRUE(d.decode(f, state, 4));
+    m.offset = 0x200;
+    TEST_ASSERT_FALSE(m.valid(p));
+    m.offset = -0x602;
+    TEST_ASSERT_TRUE(m.valid(p));  // first unpinned frame maps to zero.
+    m.offset = -0x603;
+    TEST_ASSERT_FALSE(m.valid(p));
+    TEST_ASSERT_FALSE(m.valid(CanProfileRegistry::find("bmw_b58_obd")));
+    assertValue(decode("bmw_f_engine_can", CanFrame{0xa5,8,{0,0,0,0,0,0xe0,0x2e},false,false}),
+                ParameterId::Rpm, 3000);
+    assertValue(decode("bmw_e90_can", CanFrame{0xaa,8,{0,0,0,0,0xe0,0x2e},false,false}),
+                ParameterId::Rpm, 3000);
+    assertValue(decode("bmw_e46_can", CanFrame{0x316,8,{0,0,0,0x4b},false,false}),
+                ParameterId::Rpm, 3000);
+    assertValue(decode("bmw_e90_can", CanFrame{0x1a0,8,{0xe8,0xf3},false,false}),
+                ParameterId::Speed, 100);
+}
 
 void test_ecumaster_core_frames_decode_to_native_units() {
     VehicleState first = decode(
@@ -623,8 +733,76 @@ void test_frame_with_only_implausible_values_is_not_accepted() {
     TEST_ASSERT_FALSE(state.get(ParameterId::Clt).valid);
 }
 
+void test_bmw_f30_ptcan_decodes_bit_fields_and_states() {
+    VehicleState engine = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x0F3U, 8U, {0U, 0xC5U, 0x12U, 0x23U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(engine, ParameterId::Rpm, 3000.0f);
+    assertValue(engine, ParameterId::UpshiftRequest, 1.0f);
+
+    VehicleState pedal = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x0D9U, 8U, {0U, 0U, 0xD0U, 0xF7U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(pedal, ParameterId::AcceleratorPosition, 50.0f);
+
+    VehicleState speed = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x1A1U, 8U, {0U, 0U, 0x00U, 0x19U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(speed, ParameterId::Speed, 100.0f);
+
+    VehicleState battery = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x281U, 8U, {0xACU, 0x53U, 0U, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(battery, ParameterId::BatteryVoltage, 14.1f);
+
+    VehicleState temps = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x3F9U, 8U, {0U, 0U, 0U, 0x46U, 138U, 148U, 0xF7U, 0U},
+                 false, false});
+    assertValue(temps, ParameterId::Clt, 90.0f);
+    assertValue(temps, ParameterId::OilTemperature, 100.0f);
+    assertValue(temps, ParameterId::Gear, 3.0f);
+    assertValue(temps, ParameterId::EngineRunning, 1.0f);
+    assertValue(temps, ParameterId::ClutchPressed, 1.0f);
+    assertValue(temps, ParameterId::IdleActive, 0.0f);
+
+    VehicleState neutral = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x3F9U, 8U, {0U, 0U, 0U, 0x02U, 138U, 148U, 0x01U, 0U},
+                 false, false});
+    TEST_ASSERT_FALSE(neutral.get(ParameterId::Gear).valid);
+    assertValue(neutral, ParameterId::IdleActive, 1.0f);
+
+    VehicleState ambient = decode(
+        "bmw_f30_petrol_experimental",
+        CanFrame{0x3FBU, 8U, {207U, 0U, 0x02U, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(ambient, ParameterId::BarometricPressure, 1.012f, 0.001f);
+    assertValue(ambient, ParameterId::CoolantOverheat, 1.0f);
+}
+
+void test_bmw_f30_diesel_limits_rpm_range() {
+    VehicleState normal = decode(
+        "bmw_f30_diesel_experimental",
+        CanFrame{0x0F3U, 8U, {0U, 0x40U, 0x1FU, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    assertValue(normal, ParameterId::Rpm, 5000.0f);
+
+    VehicleState high = decode(
+        "bmw_f30_diesel_experimental",
+        CanFrame{0x0F3U, 8U, {0U, 0xC0U, 0x2BU, 0U, 0U, 0U, 0U, 0U},
+                 false, false});
+    TEST_ASSERT_FALSE(high.get(ParameterId::Rpm).valid);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_dual_sources_and_monitor);
+    RUN_TEST(test_mapping_and_bmw_chassis);
     RUN_TEST(test_ecumaster_core_frames_decode_to_native_units);
     RUN_TEST(test_ecumaster_extended_engine_channels_decode_to_native_units);
     RUN_TEST(test_rusefi_core_frames_decode_to_native_units);
@@ -641,6 +819,8 @@ int main(int, char**) {
     RUN_TEST(test_bmw_ms43_stock_decodes_documented_numeric_signals);
     RUN_TEST(test_bmw_ms43_stock_decodes_documented_engine_flags);
     RUN_TEST(test_bmw_ms43_stock_flag_bits_clear_to_off);
+    RUN_TEST(test_bmw_f30_ptcan_decodes_bit_fields_and_states);
+    RUN_TEST(test_bmw_f30_diesel_limits_rpm_range);
     RUN_TEST(test_ecumaster_decodes_all_approved_status_flags);
     RUN_TEST(test_rusefi_decodes_all_approved_status_flags);
     RUN_TEST(test_maxxecu_decodes_all_approved_status_flags);

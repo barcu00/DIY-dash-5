@@ -29,10 +29,7 @@ lv_obj_t* card(lv_obj_t* parent, int x, int y, int w, int h, const char* title) 
     lv_obj_t* o = lv_obj_create(parent);
     lv_obj_set_pos(o, x, y);
     lv_obj_set_size(o, w, h);
-    lv_obj_set_style_bg_color(o, UiTheme::panel(), 0);
-    lv_obj_set_style_border_color(o, UiTheme::border(), 0);
-    lv_obj_set_style_border_width(o, 1, 0);
-    lv_obj_set_style_radius(o, 10, 0);
+    frame(o);
     lv_obj_set_style_pad_all(o, 0, 0);
     lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
     label(o, title, 16, 12, &lv_font_montserrat_12, UiTheme::muted());
@@ -46,8 +43,7 @@ void setText(lv_obj_t* object, const char* text) {
 
 void markSelected(lv_obj_t* button, bool selected) {
     if (!button) return;
-    lv_obj_set_style_border_color(button, selected ? UiTheme::blue() : UiTheme::border(), 0);
-    lv_obj_set_style_border_width(button, selected ? 2 : 1, 0);
+    selectButton(button,selected);
 }
 }  // namespace
 

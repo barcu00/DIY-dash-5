@@ -7,15 +7,19 @@
 #include "alarms/tile_warning_engine.h"
 #include "board/board_display.h"
 #include "can/can_status.h"
+#include "ecu/can_monitor.h"
 #include "ecu/parameter_capabilities.h"
 #include "odometer/odometer_model.h"
+#include "logging/data_logger.h"
+#include "ecu/custom_profile.h"
 #include "settings/app_config.h"
 #include "telemetry/vehicle_state.h"
 #include "telemetry/composite_telemetry_view.h"
 #include "ui/settings_commit_model.h"
 #include "ui/parameter_options.h"
 #include "ui/tile_editor_model.h"
-#include "ui/shift_light_view.h"
+#include "ui/tach_bar_view.h"
+#include "ui/status_band_view.h"
 #include "ui/settings_flow_model.h"
 #include "ui/tile_view.h"
 #include "ui/ui_update_policy.h"
@@ -24,6 +28,7 @@
 #include "ui/racechrono_settings_model.h"
 #include "racechrono/racechrono_session.h"
 struct UiRuntimeStatus {
+    const CanMonitor* monitor = nullptr;
     CanStatus can_status = CanStatus::Waiting;
     bool demo_active = false;
     uint32_t can_bitrate = 0U;
@@ -34,6 +39,9 @@ struct UiRuntimeStatus {
     uint32_t can_dropped_frames = 0U;   // RX FIFO overrun + queue full
     uint32_t can_bus_errors = 0U;
     bool can_error_passive = false;
+    const char* can_mode = "receive-only";  // "receive-only", "ACK", "ECU polling"
+    uint32_t ecu_answers = 0U;    // ECU polling: decoded answers
+    uint32_t ecu_failures = 0U;   // ECU polling: timeouts / rejections
     RaceChronoConnectionState racechrono_connection =
         RaceChronoConnectionState::Disabled;
     RaceChronoRuntimeStatus racechrono{};
@@ -53,6 +61,23 @@ public:
     bool takeWarningTest();
     bool takeRaceChronoRestart();
     void setOdometer(OdometerModel* odometer) { odometer_ = odometer; }
+    void setLogger(DataLogger* logger) { logger_ = logger; }
+    // CUSTOM CAN profile shown in its editor; a SAVE there is handed to
+    // the App through takeCustomProfileSave()/completeCustomProfileSave().
+    void setCustomProfile(const CustomCanProfile* profile) { custom_profile_ = profile; }
+    const CustomCanProfile* takeCustomProfileSave();
+    void completeCustomProfileSave(bool saved);
+#if defined(DIY_DASH_WIFI)
+    // CONFIG mode (Wi-Fi access point): requested from SETTINGS > SYSTEM.
+    bool takeConfigModeRequest();
+    bool takeConfigModeExit();
+    void showConfigScreen(const char* ssid, const char* password, const char* address);
+    void updateConfigScreen(unsigned clients);
+    void showConfigFailed();
+    void closeConfigScreen();
+#endif
+    // The configuration was replaced outside the touch UI (web page).
+    void configReplaced();
     static void spinDecreaseEvent(lv_event_t* event);
     static void spinIncreaseEvent(lv_event_t* event);
 private:
@@ -81,6 +106,22 @@ private:
     void showSettings(SettingsCategory category);
     lv_obj_t* createSettingsPanel(const char* title);
     void createSettingsHome(lv_obj_t* panel);
+    lv_obj_t* themeSelectors_[5]{};
+    struct ColorPicker {
+        lv_obj_t *root=nullptr, *plane=nullptr, *hue=nullptr, *swatch=nullptr, *hex=nullptr;
+        unsigned index=0, digits=0;
+        uint32_t rgb=0;
+        lv_color_hsv_t hsv{};
+    } picker_;
+    void openColorPicker(unsigned index);
+    void refreshColorPicker();
+    static void colorEvent(lv_event_t* event);
+    static void colorDraw(lv_event_t* event);
+    lv_obj_t* themePreview_ = nullptr;
+    lv_obj_t* themeTile_ = nullptr;
+    lv_obj_t* themeLabel_ = nullptr;
+    void refreshThemePreview();
+    static void themeEvent(lv_event_t* event);
     void createDisplaySettings(lv_obj_t* panel);
     void createDataCanSettings(lv_obj_t* panel);
     void createRaceChronoSettings(lv_obj_t* panel);
@@ -95,6 +136,38 @@ private:
     void refreshOdometerSettings();
     void applyOdometerField();
     static void odometerEvent(lv_event_t* event);
+    void createLoggingSettings(lv_obj_t* panel);
+    void destroyLoggingPage();
+    void renderLoggingMain();
+    void renderLoggingList();
+    void refreshLoggingSettings();
+    void applyLoggingThreshold();
+    void scheduleLoggingRender(uint8_t view);
+    static void loggingRenderAsync(void* data);
+    static void loggingEvent(lv_event_t* event);
+    void createCanMapping(lv_obj_t* panel);
+    static void mappingEvent(lv_event_t* event);
+    size_t mapping_index_ = 0;
+    void createCustomProfileSettings(lv_obj_t* panel);
+    void destroyCustomProfilePage();
+    void renderCustomList();
+    void renderCustomSignal();
+    void openHexEntry();
+    void scheduleCustomRender(uint8_t view);
+    static void customRenderAsync(void* data);
+    static void customEvent(lv_event_t* event);
+    const CustomCanProfile* custom_profile_ = nullptr;
+    struct CustomProfilePage* custom_page_ = nullptr;  // PSRAM, only while the page is open
+    bool custom_save_requested_ = false;
+#if defined(DIY_DASH_WIFI)
+    void addConfigButton(lv_obj_t* panel);
+    static void configEvent(lv_event_t* event);
+    lv_obj_t* config_screen_ = nullptr;
+    lv_obj_t* config_clients_ = nullptr;
+    unsigned config_clients_shown_ = 0U;
+    bool config_request_ = false;
+    bool config_exit_ = false;
+#endif
     void clearSettingsWidgets();
     void createNavigation(lv_obj_t* parent, Page active);
     void applyLayout(Page page, const AppConfig& config);
@@ -112,6 +185,9 @@ private:
     void bindNumeric(lv_obj_t* widget,const char* title,float minimum,float maximum,
                      uint8_t decimals,const char* unit,bool slider=false);
     void openNumericEntry(std::size_t index);
+    void openValueEntry(intptr_t action,const char* title,float value,float minimum,float maximum,
+                        uint8_t decimals,const char* unit);
+    void applyValueEntry(intptr_t action,float value);
     void refreshNumericEntry();
     void refreshNumericFields();
     void closeAuxiliary();
@@ -146,9 +222,17 @@ private:
     std::array<TileView, AppConfig::kLayoutTileCapacity> track_tiles_{};
     RpmScaleView dash_rpm_{};
     RpmScaleView track_rpm_{};
-    ShiftLightView dash_shift_{};
-    ShiftLightView track_shift_{};
+    TachBarView dash_shift_{};
+    TachBarView track_shift_{};
+    StatusBandView dash_band_{};
+    StatusBandView track_band_{};
+    uint32_t band_refresh_ms_ = 0U;
+    void updateStatusBand(PageId page, const CompositeTelemetryView& state,
+                          const UiRuntimeStatus& status, const AppConfig& config,
+                          TileWarningEngine& warnings);
     UiUpdatePolicy update_policy_{};
+    VehicleState* latest_chassis_ = nullptr;
+    VehicleState* latest_ecu_ = nullptr;
     VehicleState latest_state_{};
     RaceChronoTelemetry latest_racechrono_{};
     UiRuntimeStatus latest_ui_status_{};
@@ -162,11 +246,13 @@ private:
     const CanProfile* active_profile_ = nullptr;
     SettingsFlowModel settings_flow_{};
     AppConfig* config_ = nullptr;
-    AppConfig settings_draft_ = AppConfig::defaults();
+    AppConfig settings_draft_{};  // set from the runtime config in begin()
     // Heap (PSRAM) working copy for event handlers; keeps ~7 KB AppConfig
     // copies off the LVGL call stack. Handlers are not re-entrant.
     std::unique_ptr<AppConfig> candidate_scratch_;
     OdometerModel* odometer_ = nullptr;
+    DataLogger* logger_ = nullptr;
+    struct LoggingPage* logging_page_ = nullptr;  // PSRAM, only while the page is open
     lv_obj_t* odometer_value_ = nullptr;
     lv_obj_t* odometer_status_ = nullptr;
     lv_obj_t* odometer_field_ = nullptr;
@@ -195,9 +281,16 @@ private:
     uint32_t commit_toast_until_ms_ = 0U;
     lv_obj_t* brightness_slider_ = nullptr;
     lv_obj_t* brightness_value_ = nullptr;
+    lv_obj_t* trend_window_dropdown_ = nullptr;
     lv_obj_t* source_dropdown_ = nullptr;
-    lv_obj_t* profile_dropdown_ = nullptr;
-    lv_obj_t* profile_recommendation_ = nullptr;
+    void createSources(lv_obj_t* panel);
+    void createMonitor(lv_obj_t* panel);
+    void updateMonitor(const CompositeTelemetryView&, const CanMonitor&, uint32_t);
+    static void sourceEvent(lv_event_t*);
+    unsigned monitor_page_ = 0;
+    bool monitor_channels_ = false;
+    lv_obj_t* monitor_rows_[7]{};
+    lv_obj_t* monitor_header_ = nullptr;
     lv_obj_t* bitrate_dropdown_ = nullptr;
     lv_obj_t* can_timeout_ = nullptr;
     RaceChronoSettingsModel racechrono_settings_{};
@@ -272,7 +365,11 @@ private:
     struct NumericBinding {
         lv_obj_t* widget=nullptr;const char* title="";float minimum=0,maximum=0;
         uint8_t decimals=0;const char* unit="";bool slider=false;
+        // Value entries without a widget (CUSTOM profile fields): applied
+        // through applyValueEntry(action, value).
+        intptr_t action=0;float value=0;
     };
+    void openNumericEntryFor(const NumericBinding& binding);
     std::array<NumericBinding,16> numeric_bindings_{};
     std::size_t numeric_binding_count_=0;
     NumericBinding active_numeric_{};
@@ -282,6 +379,7 @@ private:
     bool warning_test_requested_=false;
     lv_obj_t* warning_test_screen_=nullptr;
     lv_obj_t* editor_parameter_value_ = nullptr;
+    lv_obj_t* editor_source_ = nullptr;
     lv_obj_t* editor_visible_ = nullptr;
     lv_obj_t* editor_decimals_label_ = nullptr;
     lv_obj_t* editor_decimals_ = nullptr;

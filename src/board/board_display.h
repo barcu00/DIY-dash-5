@@ -24,6 +24,8 @@ public:
     void incrementUiUpdates();
     void setSoftwareBrightness(uint8_t percent);
     bool beginBuzzer();
+    // TF card: CS is CH422G EXIO4, held low (the card is the only SPI device).
+    bool enableSdCard();
     void setBuzzer(bool on);
 
 private:

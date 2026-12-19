@@ -1,4 +1,5 @@
 #include "telemetry_manager.h"
+#include "ecu/can_pair.h"
 
 TelemetryManager::TelemetryManager(EcuCanDecoder& decoder,
                                    uint32_t can_timeout_ms)
@@ -58,11 +59,27 @@ void TelemetryManager::setCanInitialized(bool initialized, uint32_t now_ms) {
 }
 
 bool TelemetryManager::accept(const CanFrame& frame, uint32_t now_ms) {
-    if (selected_source_ != DataSource::Can || !can_initialized_ ||
-        !decoder_.decode(frame, can_state_, now_ms)) {
+    last_match_ = 0;
+    if (selected_source_ != DataSource::Can || !can_initialized_) return false;
+    last_match_ = pair_ ? pair_->accept(frame, now_ms)
+                        : (decoder_.decode(frame, can_state_, now_ms) ? 2 : 0);
+    if (!last_match_) {
         return false;
     }
 
+    has_valid_frame_ = true;
+    last_valid_frame_ms_ = now_ms;
+    can_status_ = CanStatus::Online;
+    demo_active_ = false;
+    return true;
+}
+
+bool TelemetryManager::acceptPayload(const uint8_t* data, std::size_t length,
+                                     uint32_t now_ms) {
+    if (selected_source_ != DataSource::Can || !can_initialized_ ||
+        !decoder_.decodePayload(data, length, pair_ ? pair_->ecu : can_state_, now_ms)) {
+        return false;
+    }
     has_valid_frame_ = true;
     last_valid_frame_ms_ = now_ms;
     can_status_ = CanStatus::Online;
@@ -78,7 +95,8 @@ void TelemetryManager::update(uint32_t now_ms) {
         return;
     }
 
-    can_state_.invalidateStale(now_ms, timeouts_.data());
+    if (pair_) pair_->merge(now_ms, can_state_);
+    else can_state_.invalidateStale(now_ms, timeouts_.data());
 
     const uint32_t reference_ms = has_valid_frame_ ? last_valid_frame_ms_ : started_ms_;
     const bool timed_out = now_ms - reference_ms > can_timeout_ms_;

@@ -75,4 +75,4 @@ const CanProfile kSpeeduinoHaltechProfile{
     "https://github.com/speeduino/speeduino/blob/5275fbaf82e57b364d9e0d0b4cbadbc33f95c668/speeduino/comms_CAN.cpp",
     "5275fbaf82e57b364d9e0d0b4cbadbc33f95c668",
     "Only fields populated by the pinned transmitter are exposed", kFrames,
-    sizeof(kFrames) / sizeof(kFrames[0])};
+    sizeof(kFrames) / sizeof(kFrames[0]), nullptr, 0x360};

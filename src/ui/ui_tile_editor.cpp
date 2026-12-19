@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "ecu/can_pair.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -34,12 +35,17 @@ void Ui::openEditor(TileAddress address) {
     auto* parameter_button=button(editor_data_panel_,"SELECT PARAMETER",20,28,410,106,pickerEvent,100,true);
     auto* parameter_caption=lv_obj_get_child(parameter_button,0);
     lv_obj_align(parameter_caption,LV_ALIGN_BOTTOM_MID,0,-10);
-    editor_parameter_value_=label(parameter_button,"",0,16,&lv_font_montserrat_20,UiTheme::background());
+    editor_parameter_value_=label(parameter_button,"",0,16,&lv_font_montserrat_20,UiTheme::text());
     lv_obj_set_width(editor_parameter_value_,410);
     lv_obj_set_style_text_align(editor_parameter_value_,LV_TEXT_ALIGN_CENTER,0);
     editor_visible_=lv_checkbox_create(editor_data_panel_);lv_obj_set_pos(editor_visible_,20,158);
     lv_checkbox_set_text(editor_visible_,"VISIBLE");
     darkCheckbox(editor_visible_);
+    editor_source_=lv_dropdown_create(editor_data_panel_);
+    lv_obj_set_pos(editor_source_,170,146); lv_obj_set_size(editor_source_,260,48);
+    lv_dropdown_set_options(editor_source_,"Source: Auto\nSource: Chassis\nSource: ECU");
+    darkDropdown(editor_source_);
+    lv_obj_add_event_cb(editor_source_,editorTabEvent,LV_EVENT_VALUE_CHANGED,reinterpret_cast<void*>(16));
     editor_decimals_label_=label(editor_data_panel_,"DECIMALS",20,220,&lv_font_montserrat_14,UiTheme::muted());
     editor_decimals_=lv_dropdown_create(editor_data_panel_);lv_obj_set_pos(editor_decimals_,170,208);
     lv_obj_set_size(editor_decimals_,160,48);lv_dropdown_set_options(editor_decimals_,"0\n1\n2\n3\n4\n5");
@@ -47,7 +53,7 @@ void Ui::openEditor(TileAddress address) {
     const char* decimals[]={"0","1","2","3","4","5"};
     for(int i=0;i<6;i++)editor_decimal_buttons_[i]=button(editor_data_panel_,decimals[i],120+i*54,208,48,48,editorTabEvent,10+i);
     auto* preview=panel(editor_data_panel_,470,6,306,270);
-    lv_obj_set_style_border_width(preview,1,0);lv_obj_set_style_border_color(preview,UiTheme::border(),0);
+    frame(preview);
     editor_preview_name_=label(preview,"",0,22,&lv_font_montserrat_20);lv_obj_set_width(editor_preview_name_,306);
     lv_obj_set_style_text_align(editor_preview_name_,LV_TEXT_ALIGN_CENTER,0);
     editor_preview_value_=label(preview,"",0,74,&race_digits_64);lv_obj_set_width(editor_preview_value_,306);
@@ -111,13 +117,9 @@ void Ui::showEditorTab(uint8_t tab) {
     for(auto* p:panels)lv_obj_add_flag(p,LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(tab==0 ? editor_data_panel_:tab==2 ? editor_temperature_panel_:flag ? editor_flag_panel_:editor_numeric_panel_,LV_OBJ_FLAG_HIDDEN);
     for(int i=0;i<3;i++) {
-        lv_obj_set_style_bg_color(editor_tabs_[i],UiTheme::background(),0);
-        lv_obj_set_style_border_side(editor_tabs_[i],LV_BORDER_SIDE_BOTTOM,0);
-        lv_obj_set_style_border_width(editor_tabs_[i],i==tab ? 3:1,0);
-        lv_obj_set_style_border_color(editor_tabs_[i],i==tab ? UiTheme::blue():UiTheme::border(),0);
+        selectButton(editor_tabs_[i],i==tab);
         auto* caption=lv_obj_get_child(editor_tabs_[i],0);
         if(i==1)lv_label_set_text(caption,flag ? "ACTIVE COLOR":"WARNING");
-        lv_obj_set_style_text_color(caption,i==tab ? UiTheme::blue():UiTheme::text(),0);
     }
     if(temperature)lv_obj_clear_flag(editor_tabs_[2],LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(editor_tabs_[2],LV_OBJ_FLAG_HIDDEN);
     if(flag) {lv_obj_add_flag(editor_decimals_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(editor_decimals_label_,LV_OBJ_FLAG_HIDDEN);}
@@ -130,6 +132,9 @@ void Ui::showEditorTab(uint8_t tab) {
 void Ui::editorTabEvent(lv_event_t* event) {
     if(!instance_ || !instance_->editor_.isOpen())return;
     auto* self=instance_;const auto action=reinterpret_cast<intptr_t>(lv_event_get_user_data(event));
+    if(action==16) {
+        self->syncEditorDraftFromControls();self->refreshEditorPreview();return;
+    }
     if(action>=10 && action<=15) {
         lv_dropdown_set_selected(self->editor_decimals_,action-10);
         self->syncEditorDraftFromControls();self->refreshEditorPreview();return;
@@ -159,6 +164,10 @@ void Ui::loadEditorControlsFromDraft() {
         char text[96];std::snprintf(text,sizeof(text),"%s  >",parameterDescriptor(id).name);
         lv_label_set_text(editor_parameter_value_,text);
     }
+    lv_dropdown_set_selected(editor_source_,t.can_source);
+    if(active_source_!=DataSource::Can || isRaceChronoParameter(id) || isOdometerParameter(id))
+        lv_obj_add_flag(editor_source_,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(editor_source_,LV_OBJ_FLAG_HIDDEN);
     if(t.visible)lv_obj_add_state(editor_visible_,LV_STATE_CHECKED);else lv_obj_clear_state(editor_visible_,LV_STATE_CHECKED);
     lv_dropdown_set_selected(editor_decimals_,t.decimals);lv_dropdown_set_selected(editor_flag_color_,static_cast<uint16_t>(t.flag_active_color));
     if(t.warning.enabled)lv_obj_add_state(editor_warning_,LV_STATE_CHECKED);else lv_obj_clear_state(editor_warning_,LV_STATE_CHECKED);
@@ -181,6 +190,7 @@ void Ui::loadEditorControlsFromDraft() {
 void Ui::syncEditorDraftFromControls() {
     if(!editor_.isOpen())return;
     editor_controls_valid_=true;
+    editor_.setCanSource(lv_dropdown_get_selected(editor_source_));
     editor_.setVisible(lv_obj_has_state(editor_visible_,LV_STATE_CHECKED));
     editor_.setFlagActiveColor(static_cast<FlagActiveColor>(lv_dropdown_get_selected(editor_flag_color_)));
     const auto id=editor_.draft().tile.parameter;
@@ -227,11 +237,10 @@ void Ui::refreshEditorPreview() {
     char context[100];std::snprintf(context,sizeof(context),"%s / %s",editor_.draft().address.page==PageId::Dash ? "DASH":"TRACK",d.name);
     lv_label_set_text(editor_context_,context);
     for(int i=0;i<6;i++) {
-        lv_obj_set_style_bg_color(editor_decimal_buttons_[i],i==t.decimals ? UiTheme::blue():UiTheme::background(),0);
-        lv_obj_set_style_text_color(lv_obj_get_child(editor_decimal_buttons_[i],0),i==t.decimals ? UiTheme::background():UiTheme::text(),0);
+        selectButton(editor_decimal_buttons_[i],i==t.decimals);
     }
-    const CompositeTelemetryView state(latest_state_,latest_racechrono_,odometer_);
-    const auto& signal=state.get(t.parameter);const auto value=UnitPresenter::present(t.parameter,signal.value,config_->units);
+    const CompositeTelemetryView state(latest_state_,latest_racechrono_,odometer_,latest_chassis_,latest_ecu_);
+    const auto& signal=state.get(t.parameter,t.can_source);const auto value=UnitPresenter::present(t.parameter,signal.value,config_->units);
     char text[64]="---";
     if(signal.valid && (capabilities_.supports(t.parameter) ||
                         isRaceChronoParameter(t.parameter) || isOdometerParameter(t.parameter))) {
@@ -281,6 +290,7 @@ void Ui::saveEditor() {
         settings_draft_active_ ? settings_draft_:*config_);
     if(!scratch) {lv_label_set_text(editor_message_,"SAVE FAILED");return;}
     AppConfig& candidate=*scratch;
+    if(const char* why=busError(candidate)) {lv_label_set_text(editor_message_,why);return;}
     if(!editor_.writeCandidate(candidate)) {lv_label_set_text(editor_message_,"Check value ranges");return;}
     commit_model_.markDirty(false);
     if(!commit_model_.queueOnExit(candidate)) {lv_label_set_text(editor_message_,"SAVE FAILED");return;}

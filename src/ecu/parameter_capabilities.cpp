@@ -26,6 +26,13 @@ ParameterCapabilities ParameterCapabilities::forSource(
                 }
             }
         }
+        if (profile->uds != nullptr) {
+            for (std::size_t i = 0U; i < profile->uds->signal_count; ++i) {
+                const std::size_t index =
+                    static_cast<std::size_t>(profile->uds->signals[i].signal);
+                if (index < available.size()) available[index] = true;
+            }
+        }
     }
 
     for (std::size_t index = 0U; index < available.size(); ++index) {

@@ -45,6 +45,7 @@ private:
     struct RuntimeWarning {
         TileAlarmPhase phase = TileAlarmPhase::Safe;
         bool signature_valid = false;
+        uint8_t can_source = 0;
         ParameterId parameter = ParameterId::Rpm;
         WarningDirection direction = WarningDirection::Above;
         float threshold_native = 0.0f;

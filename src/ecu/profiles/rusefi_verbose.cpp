@@ -105,4 +105,4 @@ const CanProfile kRusefiVerboseProfile{
     "https://github.com/rusefi/rusefi/blob/71a3239be9dbb9a06b12ba15dd8b2bdd5b8cee32/firmware/controllers/can/rusEFI_CAN_verbose.dbc",
     "71a3239be9dbb9a06b12ba15dd8b2bdd5b8cee32",
     "Default standard-ID base 0x200", kFrames,
-    sizeof(kFrames) / sizeof(kFrames[0])};
+    sizeof(kFrames) / sizeof(kFrames[0]), nullptr, 0x200};

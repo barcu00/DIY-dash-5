@@ -14,6 +14,7 @@ public:
     bool isOpen() const;
     const TileEditorDraft& draft() const;
 
+    void setCanSource(uint8_t source) { if (open_ && source <= 2) draft_.tile.can_source = source; }
     void setParameter(ParameterId parameter);
     void setVisible(bool visible);
     void setDecimals(uint8_t decimals);

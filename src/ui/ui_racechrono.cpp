@@ -42,10 +42,7 @@ lv_color_t channelStateColor(RaceChronoChannelState state) {
 lv_obj_t* framedPanel(lv_obj_t* parent, int x, int y, int width,
                       int height) {
     lv_obj_t* object = panel(parent, x, y, width, height);
-    lv_obj_set_style_bg_color(object, lv_color_hex(0x10151B), 0);
-    lv_obj_set_style_border_color(object, UiTheme::border(), 0);
-    lv_obj_set_style_border_width(object, 1, 0);
-    lv_obj_set_style_radius(object, 7, 0);
+    frame(object);
     return object;
 }
 
@@ -60,7 +57,7 @@ lv_obj_t* clippedLabel(lv_obj_t* parent, const char* text, int x, int y,
 
 void addSeparator(lv_obj_t* parent, int y, int width) {
     lv_obj_t* line = panel(parent, 0, y, width, 1);
-    lv_obj_set_style_bg_color(line, lv_color_hex(0x283139), 0);
+    lv_obj_set_style_bg_color(line, UiTheme::border(), 0);
 }
 
 }  // namespace
@@ -74,16 +71,12 @@ void Ui::createRaceChronoSettings(lv_obj_t* root) {
                        raceChronoChannelAt(index).parameter));
     }
 
-    lv_obj_t* connection_tab = button(
+    button(
         root, "CONNECTION", 8, 0, 370, 40, raceChronoEvent,
         ShowConnection, !racechrono_channels_tab_);
-    lv_obj_t* channels_tab = button(
+    button(
         root, "CHANNELS", 390, 0, 370, 40, raceChronoEvent,
         ShowChannels, racechrono_channels_tab_);
-    lv_obj_set_style_border_color(connection_tab,
-        racechrono_channels_tab_ ? UiTheme::border() : UiTheme::blue(), 0);
-    lv_obj_set_style_border_color(channels_tab,
-        racechrono_channels_tab_ ? UiTheme::blue() : UiTheme::border(), 0);
 
     lv_obj_t* content = framedPanel(root, 8, 50, 752, 286);
     if (!racechrono_channels_tab_) {
@@ -112,12 +105,7 @@ void Ui::createRaceChronoSettings(lv_obj_t* root) {
         racechrono_enabled_ = lv_switch_create(content);
         lv_obj_set_pos(racechrono_enabled_, 670, 5);
         lv_obj_set_size(racechrono_enabled_, 64, 32);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::border(),
-                                  LV_PART_MAIN);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::blue(),
-                                  LV_PART_INDICATOR | LV_STATE_CHECKED);
-        lv_obj_set_style_bg_color(racechrono_enabled_, UiTheme::text(),
-                                  LV_PART_KNOB);
+        switchStyle(racechrono_enabled_);
         if (settings.racechrono.enabled)
             lv_obj_add_state(racechrono_enabled_, LV_STATE_CHECKED);
         lv_obj_add_event_cb(racechrono_enabled_, raceChronoEvent,
@@ -406,7 +394,7 @@ void Ui::setRaceChronoDraftEnabled(bool enabled) {
 
 void Ui::raceChronoBackEvent(lv_event_t*) {
     if (!instance_) return;
-    instance_->requestSettingsExit(SettingsCategory::DataCan);
+    instance_->requestSettingsExit(SettingsCategory::Home);
 }
 
 bool Ui::takeRaceChronoRestart() {

@@ -5,9 +5,12 @@ The bottom navigation contains DASH, TRACK, and SETTINGS; DIAG is not present.
 
 ## Tiles and layout
 
-The development firmware offers six presets: Classic DASH (14 slots),
-Classic TRACK (12), Analog Style (7), Side Gear (8), Strip Style (8), and
-Modern Motorsport (6). Both selectors in `SETTINGS > LAYOUTS` offer all six. DASH and TRACK
+The development firmware offers ten presets: FULL GRID (14 slots),
+TRACK GRID (12), DIAL + ROWS (7), GEAR LEFT (8), ARC STRIP (8),
+ROAD SPORT (10), LAP TIMER (11), ENDURANCE (9), GAUGES (8) and
+TWIN DIALS (5). Older documents use the previous names: Classic DASH,
+Classic TRACK, Analog Style, Side Gear, Strip Style, OEM Sport, Track Focus,
+Endurance, Analog Classic and Analog Twin, in the same order. Both selectors in `SETTINGS > LAYOUTS` offer all ten. DASH and TRACK
 can use the same preset and retain separate configuration banks when switching.
 Use DASH TILES / TRACK TILES to edit the selected page's visible and hidden slots.
 
@@ -96,10 +99,23 @@ does not raise a warning.
 
 ## Settings categories
 
-SETTINGS opens a fixed six-button home screen. DISPLAY, DATA & CAN, RPM & SHIFT
-LIGHT, UNITS, LAYOUTS, and SYSTEM each open as a separate 800x480 screen. The
-firmware creates only the active settings screen, so there is no long scrolling
-list to lay out or redraw.
+SETTINGS uses two columns of four cards. DISPLAY & THEME, LAYOUTS & TILES,
+DATA & CAN, RPM & SHIFT LIGHT, LOGGING, RACECHRONO, UNITS & TRIP and SYSTEM
+each open a separate screen. Open UNITS & TRIP for the odometer.
+
+Choose Classic, Motorsport, OEM or Stealth under DISPLAY & THEME. Changing
+the background, tile fill, border or accent selects Custom. The sample tile
+previews the result. RESET COLORS restores Classic. Alarm colors stay fixed.
+Tap a color swatch to choose hue, saturation and brightness or enter six HEX
+digits. APPLY updates the preview, CANCEL discards the current edit, and UNDO
+returns to the color at opening. Leave the category to save. Web Config offers
+color pickers and HEX inputs under Display. RGB values survive export and
+import. The LCD renders them at RGB565 precision.
+
+In LOGGING, enable AUTO START and select A only, A AND B or A OR B.
+Use EDIT A and EDIT B to select each signal, comparison and threshold.
+Missing signals count as false. STOP AFTER applies to the combined result.
+Manual recording continues until STOP.
 
 Controls change the working configuration in RAM without writing flash. A dirty
 category queues one complete configuration snapshot when the user presses BACK,
@@ -126,7 +142,7 @@ replaces the partition table and clears existing settings. Flashing only
 - Source is explicitly CAN or DEMO. CAN never automatically falls back to DEMO.
 - CAN is receive-only. Available bitrates are 125, 250, 500, and 1000 kbit/s;
   timeout is adjustable from 100 to 5000 ms.
-- DATA & CAN includes a full-width RACECHRONO entry. Its non-scrolling
+- SETTINGS includes a RACECHRONO entry. Its non-scrolling
   CONNECTION page controls the `DIY DASH RC` BLE Monitor device; CHANNELS shows
   six of 33 channels per page with ALL / ACTIVE / NO DATA / ERROR filters.
   The large switch and its ENABLED row share one toggle action. Separate lines
@@ -136,7 +152,7 @@ replaces the partition table and clears existing settings. Flashing only
   RaceChrono uses service `0x1FF8`, saves its enable state on exit, and does not
   restart or replace engine CAN/DEMO telemetry.
 - The profile picker offers `none`, six source-pinned ECU profiles including
-  BMW MS43 Stock, and separately marked experimental Link and PSA C2 profiles.
+  BMW MS43 Stock, and separately marked experimental Link, PSA C2 and BMW F30 petrol/diesel profiles.
   MS43 uses only stock receive-only CAN; OLM/custom `0x33C` is absent. Selecting `none`
   is the safe no-decoder state. A parameter not supplied by the active profile
   displays `---`.
